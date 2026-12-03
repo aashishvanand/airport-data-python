@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.2.0] - 2026-12-03
+
+Brings the library in line with airport-data-js 4.1.1: the same dataset and the same search, city and time functions.
+
+### Added
+- **`search(query, limit=10, scheduled_only=False, types=None, country_code=None, fuzzy=True)`**: unified, ranked search. Exact IATA > ICAO > metro code > exact city > city prefix > name prefix > substring > typo-tolerant match, with major scheduled-service airports first. Case- and accent-insensitive; an exact city match pulls in the rest of the metro area (`search('New York')` returns JFK, EWR and LGA). Results are copies with `score` and `match_type`.
+- **`get_airports_by_city(city)`** and **`get_airports_by_city_code(city_code)`**: city and metro-area lookups, major airports first. Former and alternative city names are recognized (Bombay, Peking, Saigon, Kiev, Athens, Roma, München, ...).
+- **`get_utc_offset(code, date=None)`**, **`get_local_time(code, date=None)`** and **`format_airport_time(code, date=None, fmt=None)`**: DST-aware time helpers built on `zoneinfo`.
+- **`normalize_text(value)`**: the text normalization search uses.
+- **City data**: every airport has `city` and `city_code` (IATA metro code such as `NYC`, `LON`), `""` when unknown. 87 US airports have `faa_code`. `find_airports` filters on all three.
+- `find_nearby_airports(lat, lon, radius_km, limit=None)` and `get_airports_by_type(airport_type, limit=None)` take an optional `limit`.
+
+### Changed
+- **Dataset** updated to airport-data-js 4.1.1: 18,765 airports (was 18,771), with continent fixes, merged duplicates, corrected codes and coordinates. `HBE` no longer exists: Alexandria is `ALY`/`HEAX`. See the airport-data-js changelog for the full list.
+- **`find_nearby_airports`** returns copies sorted nearest first, each with a `distance` field (km), and raises `ValueError` for out-of-range coordinates, a non-positive radius or an invalid limit.
+- **`get_autocomplete_suggestions`** uses the `search` ranking instead of the first name/IATA substring matches in dataset order. Partial ICAO codes also match.
+- **`search_by_name`** is accent-insensitive and needs at least 2 letters or digits; queries over 100 characters raise `ValueError`.
+- **Codes are trimmed**: `' LHR '` works everywhere, including validation and `find_airports` code filters, which are also case-insensitive now.
+- **Python 3.9+ is required** (for `zoneinfo`). On Windows, `tzdata` is installed as a dependency.
+
+### Fixed
+- `find_nearby_airports` and `find_nearest_airport` skipped airports at latitude or longitude 0.
+
 ## [3.1.0] - 2026-03-11
 
 ### Added

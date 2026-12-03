@@ -4,7 +4,10 @@ A comprehensive Python library providing easy retrieval of airport data based on
 
 ## Features
 
-- 🌍 **Comprehensive airport database** with worldwide coverage
+- 🌍 **Comprehensive airport database** with worldwide coverage (18,765 airports)
+- 🔎 **Ranked search** across codes, cities and names, typo-tolerant and accent-insensitive
+- 🏙️ **City and metro-area lookups** (`"London"`, `"NYC"`, former names like `"Bombay"`)
+- 🕐 **DST-aware local time** helpers
 - 🔍 **Search by IATA codes, ICAO codes, country, continent, and more**
 - 📍 **Geographic proximity search** with customizable radius
 - 🔗 **External links** to Wikipedia, airport websites, and flight tracking services
@@ -47,9 +50,17 @@ Each airport object contains the following fields:
     "runway_length": 13200,           # Longest runway in feet (int)
     "flightradar24_url": "https://www.flightradar24.com/airport/SIN",
     "radarbox_url": "https://www.radarbox.com/airport/WSSS",
-    "flightaware_url": "https://www.flightaware.com/live/airport/WSSS"
+    "flightaware_url": "https://www.flightaware.com/live/airport/WSSS",
+    "city": "Singapore",              # Municipality ("" when unknown)
+    "city_code": "SIN"                # IATA city/metro code, e.g. "NYC", "LON" ("" when unknown)
 }
 ```
+
+87 US airports whose FAA identifier is not an ICAO code also have `"faa_code"` (e.g. `"80F"`); their `icao` is `""`.
+
+Codes are trimmed and case-insensitive everywhere: `'lhr'`, `' LHR '` and `'LHR'` are equivalent.
+
+The `utc` field is a July snapshot, so it is wrong for about half the year in regions with daylight saving time. Use `get_utc_offset()` instead.
 
 ## Basic Usage
 
@@ -93,8 +104,24 @@ airports = airport_data.get_airport_by_icao('EGLL')
 # Returns list of airports with ICAO code 'EGLL'
 ```
 
-#### `search_by_name(query)`
-Searches for airports by name (case-insensitive, minimum 2 characters).
+#### `search(query, limit=10, scheduled_only=False, types=None, country_code=None, fuzzy=True)`
+Unified, ranked search across codes, cities and names. Ranking: exact IATA > exact ICAO > IATA metro code > exact city > city prefix > name prefix > substring > typo-tolerant match, with major scheduled-service airports first in each tier. Case- and accent-insensitive (`zurich` finds Zürich), and an exact city match also returns the rest of the metro area.
+
+```python
+results = airport_data.search('New York')
+# JFK, EWR, LGA, ... each with 'score' and 'match_type'
+# ('iata', 'icao', 'city_code', 'city', 'name' or 'fuzzy')
+
+airport_data.search('frankfrut')[0]['iata']   # 'FRA' (typo-tolerant)
+airport_data.search('Bombay')[0]['iata']      # 'BOM' (former name)
+airport_data.search('london', country_code='GB', types=['large_airport'])
+airport_data.search('paris', scheduled_only=True, limit=3)
+```
+
+Raises `ValueError` if the query is over 100 characters or has fewer than 2 letters or digits.
+
+#### `search_by_name(query, max_results=100)`
+Searches for airports by name (case- and accent-insensitive, at least 2 letters or digits).
 
 ```python
 airports = airport_data.search_by_name('Heathrow')
@@ -103,12 +130,15 @@ airports = airport_data.search_by_name('Heathrow')
 
 ### Geographic Functions
 
-#### `find_nearby_airports(lat, lon, radius_km=100)`
-Finds airports within a specified radius of given coordinates.
+#### `find_nearby_airports(lat, lon, radius_km=100, limit=None)`
+Finds airports within a specified radius of given coordinates, nearest first. Each result is a copy with a `distance` field in kilometers.
 
 ```python
 nearby = airport_data.find_nearby_airports(51.5074, -0.1278, 100)
 # Returns airports within 100km of London coordinates
+
+closest = airport_data.find_nearby_airports(51.5074, -0.1278, 100, limit=3)
+print(closest[0]['distance'])
 ```
 
 #### `calculate_distance(code1, code2)`
@@ -121,8 +151,26 @@ distance = airport_data.calculate_distance('LHR', 'JFK')
 
 ### Filtering Functions
 
+#### `get_airports_by_city(city)`
+Finds airports serving a city (case- and accent-insensitive exact match), major airports first. Common former and alternative names are recognized ("Bombay", "Peking", "Athens", "Roma").
+
+```python
+airports = airport_data.get_airports_by_city('London')
+# LHR, LGW, STN, LCY, ...
+```
+
+Some airports list the municipality they are in rather than the metro area they serve (EWR is "Newark"); use `get_airports_by_city_code` for metro areas.
+
+#### `get_airports_by_city_code(city_code)`
+Finds all airports sharing an IATA city/metro code, major airports first.
+
+```python
+airports = airport_data.get_airports_by_city_code('NYC')
+# JFK, EWR, LGA, ...
+```
+
 #### `get_airport_by_city_code(city_code)`
-Finds airports by their city code.
+Finds airports by their city code, in dataset order.
 
 ```python
 airports = airport_data.get_airport_by_city_code('NYC')
@@ -146,7 +194,7 @@ asian_airports = airport_data.get_airport_by_continent('AS')
 # Continent codes: AS, EU, NA, SA, AF, OC, AN
 ```
 
-#### `get_airports_by_type(airport_type)`
+#### `get_airports_by_type(airport_type, limit=None)`
 Finds airports by their type.
 
 ```python
@@ -186,11 +234,41 @@ long_runway_airports = airport_data.find_airports({
 ```
 
 #### `get_autocomplete_suggestions(query, limit=10)`
-Provides autocomplete suggestions for search interfaces (returns max 10 results by default).
+Provides autocomplete suggestions for search interfaces, using the `search` ranking without typo tolerance (codes, cities, metro codes and names; major airports first). Returns an empty list for queries shorter than 2 or longer than 100 characters.
 
 ```python
 suggestions = airport_data.get_autocomplete_suggestions('Lon')
-# Returns up to 10 airports matching 'Lon' in name or IATA code
+# LHR, LGW, STN, LTN, LCY, ...
+```
+
+### Time Zone & Local Time
+
+These use the airport's IANA time zone and account for daylight saving time. `date` may be a `datetime` (naive means UTC), an ISO 8601 string, or a Unix timestamp in seconds; it defaults to now. Each returns `None` if the airport is not found. On Windows, the `tzdata` package (installed automatically) provides the time zone database.
+
+#### `get_utc_offset(code, date=None)`
+
+```python
+airport_data.get_utc_offset('JFK', '2026-07-01T12:00:00Z')  # -4.0 (EDT)
+airport_data.get_utc_offset('JFK', '2026-12-01T12:00:00Z')  # -5.0 (EST)
+airport_data.get_utc_offset('DEL')                          # 5.5
+```
+
+#### `get_local_time(code, date=None)`
+
+```python
+t = airport_data.get_local_time('LHR', '2026-07-01T12:00:00Z')
+# {'time_zone': 'Europe/London', 'iso': '2026-07-01T13:00:00+01:00',
+#  'date': '2026-07-01', 'time': '13:00:00', 'utc_offset': 1.0,
+#  'utc_offset_string': '+01:00', 'is_dst': True, 'local': datetime(...)}
+```
+
+#### `format_airport_time(code, date=None, fmt=None)`
+
+```python
+airport_data.format_airport_time('NRT', '2026-11-10T00:00:00Z')
+# 'Nov 10, 2026, 9:00 AM'
+airport_data.format_airport_time('NRT', '2026-11-10T00:00:00Z', '%H:%M %Z')
+# '09:00 JST'
 ```
 
 #### `get_airport_links(code)`
