@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""
+Correct known data problems in airports/data/airports.json.
+
+1. Elevation: take ``elevation_ft`` from OurAirports (airports.csv), which is the
+   reference for this field. An airport is matched by ICAO code, ident, GPS code or
+   IATA code, and only when the OurAirports record lies within MAX_MATCH_KM of the
+   dataset's coordinates. Unmatched airports whose elevation is physically
+   impossible (above the highest airport in the world) are set to null.
+2. Time zones: replace retired IANA names (e.g. ``Europe/Kiev``) with their current
+   names, so they load on systems whose tz database omits the backward aliases.
+
+Run it, then regenerate the compressed file:
+
+  python scripts/fix_airport_data.py --ourairports /path/to/ourairports.csv
+  python scripts/generate_airports_gz.py
+
+OurAirports data: https://ourairports.com/data/ (public domain).
+"""
+
+import argparse
+import csv
+import json
+import math
+import sys
+from pathlib import Path
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_PROJECT_ROOT))
+
+from airports.airport_data import LEGACY_TIMEZONES  # noqa: E402
+
+MAX_MATCH_KM = 10.0
+# Daocheng Yading (DCY), the highest airport in the world, is 14,472 ft.
+MAX_PLAUSIBLE_ELEVATION_FT = 14_600
+# Dead Sea area is about -1,400 ft; nothing with a runway sits lower.
+MIN_PLAUSIBLE_ELEVATION_FT = -1_500
+
+
+def haversine_km(lat1, lon1, lat2, lon2):
+    p = math.pi / 180
+    a = (math.sin((lat2 - lat1) * p / 2) ** 2
+         + math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def to_number(value):
+    if value in (None, ''):
+        return None
+    number = float(value)
+    return int(number) if number.is_integer() else number
+
+
+def load_ourairports(path: Path):
+    indexes = {'icao_code': {}, 'ident': {}, 'gps_code': {}, 'iata_code': {}}
+    with path.open(encoding='utf-8', newline='') as f:
+        for row in csv.DictReader(f):
+            for field, index in indexes.items():
+                key = row.get(field)
+                if key:
+                    index.setdefault(key, row)
+    return indexes
+
+
+def find_match(airport, indexes):
+    lat, lon = airport.get('latitude'), airport.get('longitude')
+    if lat is None or lon is None:
+        return None
+    candidates = []
+    if airport.get('icao'):
+        candidates += [indexes['icao_code'].get(airport['icao']),
+                       indexes['ident'].get(airport['icao']),
+                       indexes['gps_code'].get(airport['icao'])]
+    if airport.get('iata'):
+        candidates.append(indexes['iata_code'].get(airport['iata']))
+    for row in candidates:
+        if not row:
+            continue
+        try:
+            row_lat, row_lon = float(row['latitude_deg']), float(row['longitude_deg'])
+        except (TypeError, ValueError):
+            continue
+        if haversine_km(lat, lon, row_lat, row_lon) <= MAX_MATCH_KM:
+            return row
+    return None
+
+
+def fix_elevations(airports, indexes):
+    stats = {'updated': 0, 'filled': 0, 'unchanged': 0, 'nulled': 0, 'unmatched': 0}
+    for airport in airports:
+        current = airport.get('elevation_ft')
+        row = find_match(airport, indexes)
+        reference = to_number(row['elevation_ft']) if row else None
+        if reference is not None:
+            if current is None:
+                stats['filled'] += 1
+            elif current != reference:
+                stats['updated'] += 1
+            else:
+                stats['unchanged'] += 1
+            airport['elevation_ft'] = reference
+            continue
+        if row is None:
+            stats['unmatched'] += 1
+        if current is not None and not (
+                MIN_PLAUSIBLE_ELEVATION_FT <= current <= MAX_PLAUSIBLE_ELEVATION_FT):
+            airport['elevation_ft'] = None
+            stats['nulled'] += 1
+    return stats
+
+
+def fix_timezones(airports):
+    changed = 0
+    for airport in airports:
+        current = airport.get('time')
+        if current in LEGACY_TIMEZONES:
+            airport['time'] = LEGACY_TIMEZONES[current]
+            changed += 1
+    return changed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--ourairports', required=True, type=Path,
+                        help='Path to OurAirports airports.csv')
+    parser.add_argument('--data', type=Path,
+                        default=_PROJECT_ROOT / 'airports' / 'data' / 'airports.json',
+                        help='Dataset to update in place (default: airports/data/airports.json)')
+    args = parser.parse_args()
+
+    airports = json.loads(args.data.read_text(encoding='utf-8'))
+    elevation_stats = fix_elevations(airports, load_ourairports(args.ourairports))
+    timezone_changes = fix_timezones(airports)
+    args.data.write_text(json.dumps(airports, indent=2, ensure_ascii=False) + '\n',
+                         encoding='utf-8')
+
+    print(f"Elevation: {elevation_stats}")
+    print(f"Time zones renamed: {timezone_changes}")
+
+
+if __name__ == '__main__':
+    main()

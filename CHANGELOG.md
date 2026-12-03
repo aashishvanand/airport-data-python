@@ -24,6 +24,9 @@ Brings the library in line with airport-data-js 4.1.1: the same dataset and the 
 
 ### Fixed
 - `find_nearby_airports` and `find_nearest_airport` skipped airports at latitude or longitude 0.
+- **Elevation** ([#8](https://github.com/aashishvanand/airport-data-python/issues/8)): `elevation_ft` now comes from OurAirports for every airport it can be matched to (code plus coordinates within 10 km). 5,971 values were corrected (SIN 193068 → 22 ft, EYW 19371 → 3 ft, SLE 4054 → 214 ft, ...) and 3,681 missing values were filled. 3 unmatched airports with impossible values are now `null`. `scripts/fix_airport_data.py` re-applies the correction.
+- **Fuzzy search** matches typos in multi-word airport names: `search('John F Kenedy')` finds JFK and `search('Charles de Gaule')` finds CDG.
+- **Retired time zone names**: 131 airports used names such as `Europe/Kiev`, `America/Godthab` and `America/Yellowknife`. They now use the current names (`Europe/Kyiv`, `America/Nuuk`, `America/Edmonton`), and the time helpers map retired names, so they work on systems whose tz database omits the old aliases.
 
 ## [3.1.0] - 2026-03-11
 

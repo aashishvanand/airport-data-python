@@ -1026,6 +1026,34 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             d = distance_cache[target] = _bounded_edit_distance(q, target, max_edits)
         return d
 
+    token_cache: Dict[tuple, int] = {}
+
+    def token_distance(token: str, target: str) -> int:
+        # A query word matches a name word it is a prefix of, or one within its own
+        # typo budget (same length thresholds as the whole query).
+        key = (token, target)
+        d = token_cache.get(key)
+        if d is None:
+            if target.startswith(token):
+                d = 0
+            else:
+                budget = 2 if len(token) >= 8 else 1 if len(token) >= 4 else 0
+                d = _bounded_edit_distance(token, target, budget)
+                if d > budget:
+                    d = max_edits + 1
+            token_cache[key] = d
+        return d
+
+    def multi_token_distance(name_tokens) -> int:
+        # Every query word must match some name word; the edits add up and the total
+        # must stay within the query's budget ("john f kenedy" -> John F. Kennedy).
+        total = 0
+        for token in q_tokens:
+            total += min((token_distance(token, n) for n in name_tokens), default=max_edits + 1)
+            if total > max_edits:
+                return max_edits + 1
+        return total
+
     def passes(airport: Dict[str, Any]) -> bool:
         if scheduled_only and not _has_scheduled_service(airport):
             return False
@@ -1074,11 +1102,14 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             score, match_type = 3000, 'icao'
         elif fuzzy and max_edits > 0:
             best = distance(city) if city else max_edits + 1
-            if best > max_edits and len(q_tokens) == 1:
-                for token in name_tokens:
-                    best = min(best, distance(token))
-                    if best == 1:
-                        break
+            if best > max_edits:
+                if len(q_tokens) == 1:
+                    for token in name_tokens:
+                        best = min(best, distance(token))
+                        if best == 1:
+                            break
+                else:
+                    best = min(best, multi_token_distance(name_tokens))
             if best <= max_edits:
                 score, match_type = 1000 - best * 200, 'fuzzy'
 
@@ -1250,14 +1281,52 @@ def _to_utc_datetime(date: Any) -> datetime:
     raise ValueError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
 
 
+# Retired IANA zone names and their current names. Some tz databases (e.g. minimal
+# Linux images) leave out these backward-compatible aliases, so resolve them first.
+LEGACY_TIMEZONES = {
+    'America/Godthab': 'America/Nuuk',
+    'America/Pangnirtung': 'America/Iqaluit',
+    'America/Rainy_River': 'America/Winnipeg',
+    'America/Thunder_Bay': 'America/Toronto',
+    'America/Nipigon': 'America/Toronto',
+    'America/Yellowknife': 'America/Edmonton',
+    'America/Montreal': 'America/Toronto',
+    'America/Santa_Isabel': 'America/Tijuana',
+    'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+    'America/Indianapolis': 'America/Indiana/Indianapolis',
+    'Europe/Kiev': 'Europe/Kyiv',
+    'Europe/Uzhgorod': 'Europe/Kyiv',
+    'Europe/Zaporozhye': 'Europe/Kyiv',
+    'Asia/Calcutta': 'Asia/Kolkata',
+    'Asia/Katmandu': 'Asia/Kathmandu',
+    'Asia/Rangoon': 'Asia/Yangon',
+    'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+    'Asia/Dacca': 'Asia/Dhaka',
+    'Asia/Thimbu': 'Asia/Thimphu',
+    'Asia/Ulan_Bator': 'Asia/Ulaanbaatar',
+    'Asia/Choibalsan': 'Asia/Ulaanbaatar',
+    'Asia/Chongqing': 'Asia/Shanghai',
+    'Asia/Harbin': 'Asia/Shanghai',
+    'Asia/Kashgar': 'Asia/Urumqi',
+    'Atlantic/Faeroe': 'Atlantic/Faroe',
+    'Australia/Currie': 'Australia/Hobart',
+    'Pacific/Enderbury': 'Pacific/Kanton',
+    'Pacific/Johnston': 'Pacific/Honolulu',
+    'Pacific/Ponape': 'Pacific/Pohnpei',
+    'Pacific/Truk': 'Pacific/Chuuk',
+    'Africa/Asmera': 'Africa/Asmara',
+}
+
+
 def _get_zone(code: str):
     airport = _get_airport_by_code(code)
     if not airport or not airport.get('time'):
         return None
     if ZoneInfo is None:  # pragma: no cover
         raise RuntimeError("Time zone helpers require Python 3.9+ (zoneinfo).")
+    zone = LEGACY_TIMEZONES.get(airport['time'], airport['time'])
     try:
-        return ZoneInfo(airport['time'])
+        return ZoneInfo(zone)
     except (ZoneInfoNotFoundError, ValueError):
         raise ValueError(
             f"Unknown time zone '{airport['time']}' for airport {code}. "
