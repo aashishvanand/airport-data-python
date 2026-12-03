@@ -5,9 +5,12 @@ with open("README.md", encoding="utf-8") as f:
 
 setup(
     name="airports-py",
-    version="3.1.0",
+    version="3.2.0",
     packages=find_packages(),
-    install_requires=[],
+    install_requires=[
+        # zoneinfo needs a time zone database; Windows has none built in
+        "tzdata; sys_platform == 'win32'",
+    ],
     author="Aashish Vivekanand",
     author_email="aashishvanand@gmail.com",
     license="CC-BY-4.0",
@@ -27,14 +30,12 @@ setup(
         "Topic :: Scientific/Engineering :: GIS",
         "Topic :: Database",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.6",
-        "Programming Language :: Python :: 3.7",
-        "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "License :: Other/Proprietary License",
         "Operating System :: OS Independent",
     ],
@@ -65,7 +66,7 @@ setup(
         "proximity",
         "navigation",
     ],
-    python_requires=">=3.6",
+    python_requires=">=3.9",
     extras_require={
         "dev": [
             "pytest>=7.0.0",

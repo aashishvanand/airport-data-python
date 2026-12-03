@@ -8,10 +8,25 @@ Note: The output file uses UTF-8 encoding. Ensure your reading environment suppo
 
 import gzip
 import json
-import os
 import argparse
 import sys
 from pathlib import Path
+
+# Project root is one level up from the scripts/ directory
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _resolve_safe_path(user_path: str) -> Path:
+    """Resolve a user-supplied path and verify it stays within the project root."""
+    resolved = (Path.cwd() / user_path).resolve()
+    try:
+        resolved.relative_to(_PROJECT_ROOT)
+    except ValueError:
+        raise ValueError(
+            f"Path '{user_path}' resolves outside the project directory: {resolved}"
+        )
+    return resolved
+
 
 def compress_airport_data(source_file: str, output_file: str, compression_level: int = 9, use_ascii: bool = False) -> bool:
     """
@@ -27,42 +42,45 @@ def compress_airport_data(source_file: str, output_file: str, compression_level:
         True if successful, False otherwise
     """
     try:
+        safe_source = _resolve_safe_path(source_file)
+        safe_output = _resolve_safe_path(output_file)
+
         # Check if source file exists
-        if not os.path.exists(source_file):
+        if not safe_source.exists():
             print(f"Error: Source file '{source_file}' not found.")
             return False
-        
+
         # Read JSON data
-        print(f"Reading source file: {source_file}")
-        with open(source_file, 'r', encoding='utf-8') as f:
+        print(f"Reading source file: {safe_source}")
+        with safe_source.open('r', encoding='utf-8') as f:
             data = json.load(f)
-        
+
         # Validate data structure
         if not isinstance(data, list):
             print("Error: Source data must be a list of airport objects.")
             return False
-        
+
         if len(data) == 0:
             print("Warning: Source data is empty.")
-        
+
         print(f"Loaded {len(data)} airport records")
-        
+
         # Create output directory if it doesn't exist
-        output_dir = os.path.dirname(output_file)
-        if output_dir and not os.path.exists(output_dir):
-            os.makedirs(output_dir, exist_ok=True)
+        output_dir = safe_output.parent
+        if not output_dir.exists():
+            output_dir.mkdir(parents=True, exist_ok=True)
             print(f"Created directory: {output_dir}")
-        
+
         # Write compressed data
         encoding_info = "ASCII" if use_ascii else "UTF-8"
         print(f"Compressing data with level {compression_level} (encoding: {encoding_info})...")
-        
-        with gzip.open(output_file, 'wt', encoding='utf-8', compresslevel=compression_level) as f:
+
+        with gzip.open(safe_output, 'wt', encoding='utf-8', compresslevel=compression_level) as f:
             json.dump(data, f, separators=(',', ':'), ensure_ascii=use_ascii)
-        
+
         # Calculate file sizes and compression ratio
-        original_size = os.path.getsize(source_file)
-        compressed_size = os.path.getsize(output_file)
+        original_size = safe_source.stat().st_size
+        compressed_size = safe_output.stat().st_size
         compression_ratio = (1 - compressed_size / original_size) * 100
         
         print(f"Compression complete!")
@@ -93,14 +111,15 @@ def verify_compressed_data(compressed_file: str) -> bool:
         True if verification successful, False otherwise
     """
     try:
-        print(f"Verifying compressed file: {compressed_file}")
-        
-        if not os.path.exists(compressed_file):
+        safe_file = _resolve_safe_path(compressed_file)
+        print(f"Verifying compressed file: {safe_file}")
+
+        if not safe_file.exists():
             print(f"Error: Compressed file '{compressed_file}' not found.")
             return False
-        
+
         # Try to read and parse the compressed data
-        with gzip.open(compressed_file, 'rt', encoding='utf-8') as f:
+        with gzip.open(safe_file, 'rt', encoding='utf-8') as f:
             data = json.load(f)
         
         # Basic validation

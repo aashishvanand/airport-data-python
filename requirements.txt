@@ -1,2 +1,3 @@
-# This package has no external dependencies
-# All required modules (gzip, json, os, math) are part of Python's standard library
+# No dependencies on Linux and macOS: everything used is in the standard library.
+# On Windows, zoneinfo needs the tzdata package for the time zone helpers.
+tzdata; sys_platform == 'win32'
