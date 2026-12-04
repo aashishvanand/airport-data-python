@@ -28,6 +28,9 @@ Brings the library in line with airport-data-js 4.1.1: the same dataset and the 
 - **Fuzzy search** matches typos in multi-word airport names: `search('John F Kenedy')` finds JFK and `search('Charles de Gaule')` finds CDG.
 - **Time zones on minimal tz databases**: a tz database built without IANA's `backward` file lacks 97 of the dataset's zone names (1,871 airports, including `Europe/Stockholm`, `Europe/Oslo` and `Asia/Kuala_Lumpur`). The time helpers now fall back to the zone IANA links each name to, and also accept a database older than the 2022 `Europe/Kiev` → `Europe/Kyiv` rename. `time_zone` still reports the airport's own zone. The maps in `airports/_tz_data.py` are generated from tzdb 2026f by `scripts/generate_tz_data.py`.
 - **Retired spellings**: 59 airports moved to current names (`Europe/Kiev` → `Europe/Kyiv`, `America/Godthab` → `America/Nuuk`), and `get_airports_by_timezone` accepts either spelling.
+- **`is_dst` after a permanent offset change**: `get_local_time` reported DST after a zone changed its standard offset for good, e.g. Moscow in December 2014 or Morocco from October 2026. A shift that lasts through the next year now counts as a new standard offset; summer time that is later made permanent (Turkey, July 2016) still counts as DST.
+- **Search**: each word of a multi-word query must match a different word of the airport name, so `search('john john kennedy')` no longer returns JFK. `types` filters ignore surrounding whitespace (`' LARGE_AIRPORT '`).
+- **Docs**: Python 3.9+ in the prerequisites; where the system has no time zone database (slim or Alpine images), install `tzdata`. The error message says so.
 
 ## [3.1.0] - 2026-03-11
 

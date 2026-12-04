@@ -6,7 +6,7 @@ Thank you for your interest in contributing! This guide covers how to set up you
 
 ### Prerequisites
 
-- Python 3.6 or higher
+- Python 3.9 or higher
 - Git
 
 ### Setup

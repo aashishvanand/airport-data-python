@@ -160,7 +160,8 @@ class TestTimeHelpers(unittest.TestCase):
             ('LHR', '2026-07-01T12:00:00Z', 'Europe/London', '2026-07-01T13:00:00+01:00', 1, True),
             ('KJFK', '2026-11-10T12:00:00Z', 'America/New_York', '2026-11-10T07:00:00-05:00', -5, False),
             ('SYD', '2026-01-15T00:00:00Z', 'Australia/Sydney', '2026-01-15T11:00:00+11:00', 11, True),
-            ('CMN', '2026-03-01T12:00:00Z', 'Africa/Casablanca', '2026-03-01T12:00:00+00:00', 0, True),
+            # Ramadan 2025 (2026 is avoided: tzdb 2026f moves Morocco to UTC+0 for good).
+            ('CMN', '2025-03-15T12:00:00Z', 'Africa/Casablanca', '2025-03-15T12:00:00+00:00', 0, True),
         ]
         for code_, instant, tz, iso, offset, dst in cases:
             t = ad.get_local_time(code_, instant)
