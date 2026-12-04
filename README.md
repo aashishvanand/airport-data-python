@@ -42,7 +42,7 @@ Each airport object contains the following fields:
     "airport": "Singapore Changi Airport",  # Airport name
     "latitude": 1.361173,             # Latitude coordinate (float)
     "longitude": 103.990201,          # Longitude coordinate (float)
-    "elevation_ft": 193068,           # Elevation in feet (int)
+    "elevation_ft": 22,               # Elevation in feet (int)
     "type": "large_airport",          # Airport type
     "scheduled_service": "TRUE",      # Has scheduled commercial service ("TRUE"/"FALSE")
     "wikipedia": "https://en.wikipedia.org/wiki/Singapore_Changi_Airport",
@@ -547,7 +547,7 @@ For Singapore Changi Airport (as returned by the library):
 | `continent`          | `"AS"`                                                   |
 | `latitude`           | `1.361173`                                               |
 | `longitude`          | `103.990201`                                             |
-| `elevation_ft`       | `193068`                                                 |
+| `elevation_ft`       | `22`                                                     |
 | `type`               | `"large_airport"`                                        |
 | `scheduled_service`  | `"TRUE"`                                                 |
 | `runway_length`      | `13200`                                                  |

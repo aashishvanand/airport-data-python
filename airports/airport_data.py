@@ -14,6 +14,18 @@ except ImportError:  # pragma: no cover - Python < 3.9
     ZoneInfo = None
     ZoneInfoNotFoundError = Exception
 
+from ._tz_data import TZ_BACKWARD_LINKS, TZ_RENAMES
+
+# Retired spellings by current name, e.g. 'Europe/Kyiv' -> ['Europe/Kiev'].
+_TZ_RETIRED_NAMES: Dict[str, List[str]] = {}
+for _retired, _current in TZ_RENAMES.items():
+    _TZ_RETIRED_NAMES.setdefault(_current, []).append(_retired)
+
+
+def _tz_key(name: str) -> str:
+    """One key per location, so 'Europe/Kiev' and 'Europe/Kyiv' index together."""
+    return TZ_RENAMES.get(name, name)
+
 # Load the gzipped JSON data from the data directory
 data_file_path = os.path.join(os.path.dirname(__file__), 'data', 'airports.gz')
 with gzip.open(data_file_path, 'rt', encoding='utf-8') as f:
@@ -53,7 +65,7 @@ for _airport in airports:
 
     _tz = _airport.get("time", "")
     if _tz:
-        _timezone_index[_tz].append(_airport)
+        _timezone_index[_tz_key(_tz)].append(_airport)
 
     _name = _airport.get("airport", "").lower()
     if _name:
@@ -482,7 +494,8 @@ def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
     Finds all airports within a specific timezone.
     
     Args:
-        timezone: The timezone identifier (e.g., 'Europe/London')
+        timezone: The timezone identifier (e.g., 'Europe/London'). Retired spellings
+            match their current name: 'Europe/Kiev' finds airports in 'Europe/Kyiv'.
     
     Returns:
         A list of matching airports
@@ -493,7 +506,7 @@ def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
     if not timezone:
         raise ValueError("Timezone cannot be empty.")
     
-    return list(_timezone_index.get(timezone, []))
+    return list(_timezone_index.get(_tz_key(timezone.strip()), []))
 
 def get_airport_links(code: str) -> Optional[Dict[str, Optional[str]]]:
     """
@@ -1026,6 +1039,60 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             d = distance_cache[target] = _bounded_edit_distance(q, target, max_edits)
         return d
 
+    token_cache: Dict[tuple, int] = {}
+
+    def token_distance(token: str, target: str) -> int:
+        # A query word matches a name word it is a prefix of, or one within its own
+        # typo budget (same length thresholds as the whole query).
+        key = (token, target)
+        d = token_cache.get(key)
+        if d is None:
+            if target.startswith(token):
+                d = 0
+            else:
+                budget = 2 if len(token) >= 8 else 1 if len(token) >= 4 else 0
+                d = _bounded_edit_distance(token, target, budget)
+                if d > budget:
+                    d = max_edits + 1
+            token_cache[key] = d
+        return d
+
+    def multi_token_distance(name_tokens) -> int:
+        # Every query word must match a different name word; the edits add up and the
+        # total must stay within the query's budget ("john f kenedy" -> John F. Kennedy,
+        # but not "john john kenedy", which has one "john" too many).
+        if len(q_tokens) > len(name_tokens):
+            return max_edits + 1
+        candidates = []
+        for token in q_tokens:
+            options = sorted((d, j) for j, n in enumerate(name_tokens)
+                             if (d := token_distance(token, n)) <= max_edits)
+            if not options:
+                return max_edits + 1
+            candidates.append(options)
+        # Words with the fewest options first, so dead ends are found early.
+        order = sorted(range(len(candidates)), key=lambda k: len(candidates[k]))
+        best = max_edits + 1
+        used = set()
+
+        def assign(pos: int, total: int) -> None:
+            nonlocal best
+            if total >= best:
+                return
+            if pos == len(order):
+                best = total
+                return
+            for d, j in candidates[order[pos]]:
+                if total + d >= best:
+                    break
+                if j not in used:
+                    used.add(j)
+                    assign(pos + 1, total + d)
+                    used.discard(j)
+
+        assign(0, 0)
+        return best
+
     def passes(airport: Dict[str, Any]) -> bool:
         if scheduled_only and not _has_scheduled_service(airport):
             return False
@@ -1074,11 +1141,14 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             score, match_type = 3000, 'icao'
         elif fuzzy and max_edits > 0:
             best = distance(city) if city else max_edits + 1
-            if best > max_edits and len(q_tokens) == 1:
-                for token in name_tokens:
-                    best = min(best, distance(token))
-                    if best == 1:
-                        break
+            if best > 0:
+                if len(q_tokens) == 1:
+                    for token in name_tokens:
+                        best = min(best, distance(token))
+                        if best <= 1:
+                            break
+                else:
+                    best = min(best, multi_token_distance(name_tokens))
             if best <= max_edits:
                 score, match_type = 1000 - best * 200, 'fuzzy'
 
@@ -1250,19 +1320,48 @@ def _to_utc_datetime(date: Any) -> datetime:
     raise ValueError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
 
 
-def _get_zone(code: str):
+def _zone_candidates(name: str) -> List[str]:
+    """Names to try for a stored zone, best first.
+
+    1. The current name, then its retired spellings: tz databases before 2022b only
+       know 'Europe/Kiev', later ones built without 'backward' only 'Europe/Kyiv'.
+    2. The zone each of those links to in 'backward', for databases built without it,
+       where even current names like 'Europe/Stockholm' (-> 'Europe/Berlin') are missing.
+    """
+    current = _tz_key(name)
+    names = [current, *_TZ_RETIRED_NAMES.get(current, []), name]
+    names += [TZ_BACKWARD_LINKS[n] for n in names if n in TZ_BACKWARD_LINKS]
+    return list(dict.fromkeys(names))
+
+
+def _load_zone(name: str):
+    for candidate in _zone_candidates(name):
+        try:
+            return ZoneInfo(candidate)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return None
+
+
+def _get_airport_zone(code: str):
+    """(stored zone name, ZoneInfo) for an airport, or None if it is not found."""
     airport = _get_airport_by_code(code)
     if not airport or not airport.get('time'):
         return None
     if ZoneInfo is None:  # pragma: no cover
         raise RuntimeError("Time zone helpers require Python 3.9+ (zoneinfo).")
-    try:
-        return ZoneInfo(airport['time'])
-    except (ZoneInfoNotFoundError, ValueError):
+    zone = _load_zone(airport['time'])
+    if zone is None:
         raise ValueError(
             f"Unknown time zone '{airport['time']}' for airport {code}. "
             "On Windows, install the 'tzdata' package."
         )
+    return airport['time'], zone
+
+
+def _get_zone(code: str):
+    found = _get_airport_zone(code)
+    return found and found[1]
 
 
 def _offset_minutes(local: datetime) -> int:
@@ -1315,9 +1414,10 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     Raises:
         ValueError: If the date is invalid
     """
-    zone = _get_zone(code)
-    if zone is None:
+    found = _get_airport_zone(code)
+    if found is None:
         return None
+    zone_name, zone = found
     local = _to_utc_datetime(date).astimezone(zone)
     offset = _offset_minutes(local)
 
@@ -1331,7 +1431,7 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     time_str = f"{local.hour:02d}:{local.minute:02d}:{local.second:02d}"
     offset_str = _format_offset(offset)
     return {
-        'time_zone': zone.key,
+        'time_zone': zone_name,
         'iso': f"{date_str}T{time_str}{offset_str}",
         'date': date_str,
         'time': time_str,
