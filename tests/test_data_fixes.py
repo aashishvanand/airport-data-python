@@ -90,9 +90,20 @@ class TestTimezones(unittest.TestCase):
                     self.assertIsNotNone(ad._load_zone(airport['time']), airport['time'])
 
     def test_database_before_kyiv_rename(self):
-        # tzdb 2022a and earlier know only 'Europe/Kiev'.
-        with mock.patch.object(ad, 'ZoneInfo', strict_zone_info({'Europe/Kyiv'})):
-            self.assertEqual(ad._get_zone('KBP').key, 'Europe/Kiev')
+        # tzdb 2022a and earlier know only 'Europe/Kiev'. Simulated entirely, because the
+        # host may lack 'Europe/Kiev' itself (Ubuntu 23.10+ ships it in tzdata-legacy).
+        real = ad.ZoneInfo
+        requested = []
+
+        def old_database(key):
+            requested.append(key)
+            if key != 'Europe/Kiev':
+                raise ad.ZoneInfoNotFoundError(key)
+            return real('Europe/Helsinki')  # any real zone stands in for the old file
+
+        with mock.patch.object(ad, 'ZoneInfo', old_database):
+            self.assertIsNotNone(ad._get_zone('KBP'))
+            self.assertEqual(requested, ['Europe/Kyiv', 'Europe/Kiev'])
             self.assertEqual(ad.get_local_time('KBP')['time_zone'], 'Europe/Kyiv')
 
     def test_lookup_by_retired_spelling(self):
