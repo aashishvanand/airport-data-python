@@ -243,7 +243,7 @@ suggestions = airport_data.get_autocomplete_suggestions('Lon')
 
 ### Time Zone & Local Time
 
-These use the airport's IANA time zone and account for daylight saving time. `date` may be a `datetime` (naive means UTC), an ISO 8601 string, or a Unix timestamp in seconds; it defaults to now. Each returns `None` if the airport is not found. On Windows, the `tzdata` package (installed automatically) provides the time zone database.
+These use the airport's IANA time zone and account for daylight saving time. `date` may be a `datetime` (naive means UTC), an ISO 8601 string, or a Unix timestamp in seconds; it defaults to now. Each returns `None` if the airport is not found. They need an IANA time zone database. Linux and macOS normally provide one; on Windows the `tzdata` package is installed automatically. Where the system has none (slim or Alpine container images, for example), run `pip install tzdata`; the helpers raise `ValueError` until then.
 
 #### `get_utc_offset(code, date=None)`
 
@@ -564,7 +564,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history and release notes.
 ## Running the Project Locally
 
 ### Prerequisites
-- Python 3.6 or higher
+- Python 3.9 or higher
 - Git
 
 ### Setup Instructions

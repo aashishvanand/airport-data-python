@@ -1000,6 +1000,26 @@ CITY_ALIASES: Dict[str, List[str]] = {
 }
 
 
+def _prefixes_distinct_words(q_tokens: List[str], name_tokens) -> bool:
+    """Whether each query word starts a different name word ("john john" needs two)."""
+    if len(q_tokens) > len(name_tokens):
+        return False
+    owner: Dict[int, int] = {}  # name word index -> query word index
+
+    def place(qi: int, seen: set) -> bool:
+        # Augmenting path: take a free name word, or move its current owner elsewhere.
+        for ni, name_token in enumerate(name_tokens):
+            if ni in seen or not name_token.startswith(q_tokens[qi]):
+                continue
+            seen.add(ni)
+            if ni not in owner or place(owner[ni], seen):
+                owner[ni] = qi
+                return True
+        return False
+
+    return all(place(qi, set()) for qi in range(len(q_tokens)))
+
+
 def _bounded_edit_distance(a: str, b: str, max_edits: int) -> int:
     """Levenshtein distance of a and b, or max_edits + 1 as soon as it is exceeded."""
     if abs(len(a) - len(b)) > max_edits:
@@ -1030,7 +1050,7 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
     upper = query.strip().upper()
     q_tokens = q.split(' ')
     max_edits = 2 if len(q) >= 8 else 1 if len(q) >= 4 else 0
-    type_filter = {t.lower() for t in types} if types else None
+    type_filter = {t.strip().lower() for t in types} if types else None
     distance_cache: Dict[str, int] = {}
 
     def distance(target: str) -> int:
@@ -1129,7 +1149,8 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             score, match_type = 7000, 'city'
         elif name.startswith(q):
             score, match_type = 6500, 'name'
-        elif all(any(n.startswith(t) for n in name_tokens) for t in q_tokens):
+        elif all(any(n.startswith(t) for n in name_tokens) for t in q_tokens) and (
+                len(q_tokens) == 1 or _prefixes_distinct_words(q_tokens, name_tokens)):
             score, match_type = 5000, 'name'
         elif q in name:
             score, match_type = 4000, 'name'
@@ -1354,7 +1375,7 @@ def _get_airport_zone(code: str):
     if zone is None:
         raise ValueError(
             f"Unknown time zone '{airport['time']}' for airport {code}. "
-            "On Windows, install the 'tzdata' package."
+            "No IANA time zone database was found: run 'pip install tzdata'."
         )
     return airport['time'], zone
 
@@ -1366,6 +1387,35 @@ def _get_zone(code: str):
 
 def _offset_minutes(local: datetime) -> int:
     return round(local.utcoffset().total_seconds() / 60)
+
+
+def _year_offsets(zone, year: int) -> tuple:
+    """UTC offsets (minutes) on 1 January and 1 July of a year."""
+    return tuple(_offset_minutes(datetime(year, month, 1, tzinfo=_utc_timezone.utc).astimezone(zone))
+                 for month in (1, 7))
+
+
+def _is_dst(local: datetime, zone, offset: int) -> bool:
+    """Whether ``local`` is shifted from its zone's standard offset.
+
+    The standard offset is the lower of the January/July offsets, which works in both
+    hemispheres and counts a temporary backward shift (Morocco's Ramadan change, a
+    negative DST) as DST, like airport-data-js.
+
+    A permanent change of the standard offset is not DST. When the new offset holds all
+    of the next year: a backward change is the new standard (Moscow, October 2014;
+    Morocco, October 2026); a forward one asks the zone's DST flag, which tells a DST
+    period that was later made permanent (Turkey, summer 2016) from a new standard
+    (Turkey, after September 2016). The flag is only read for forward shifts because
+    zones with negative DST (Europe/Dublin, Africa/Casablanca) set it differently
+    depending on how the tz database was compiled.
+    """
+    standard = min(_year_offsets(zone, local.year))
+    if offset == standard:
+        return False
+    if local.year < 9999 and _year_offsets(zone, local.year + 1) == (offset, offset):
+        return offset > standard and bool(local.dst())
+    return True
 
 
 def _format_offset(minutes: int) -> str:
@@ -1421,12 +1471,6 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     local = _to_utc_datetime(date).astimezone(zone)
     offset = _offset_minutes(local)
 
-    # The standard offset is the lower of the January/July offsets (works in both
-    # hemispheres). When they agree, any other offset is a temporary shift such as
-    # Morocco's Ramadan change, which is a negative DST.
-    jan = _offset_minutes(datetime(local.year, 1, 1, tzinfo=_utc_timezone.utc).astimezone(zone))
-    jul = _offset_minutes(datetime(local.year, 7, 1, tzinfo=_utc_timezone.utc).astimezone(zone))
-
     date_str = f"{local.year:04d}-{local.month:02d}-{local.day:02d}"
     time_str = f"{local.hour:02d}:{local.minute:02d}:{local.second:02d}"
     offset_str = _format_offset(offset)
@@ -1437,7 +1481,7 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
         'time': time_str,
         'utc_offset': offset / 60,
         'utc_offset_string': offset_str,
-        'is_dst': offset != min(jan, jul),
+        'is_dst': _is_dst(local, zone, offset),
         'local': local,
     }
 

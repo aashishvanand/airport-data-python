@@ -115,5 +115,39 @@ class TestTimezones(unittest.TestCase):
         self.assertIn('YZF', [a['iata'] for a in ad.get_airports_by_timezone('America/Yellowknife')])
 
 
+
+class TestSearchFilters(unittest.TestCase):
+    def test_exact_prefixes_need_distinct_name_words(self):
+        self.assertEqual(ad.search('john john kennedy'), [])
+        self.assertEqual(ad.search('kennedy john')[0]['iata'], 'JFK')
+
+    def test_type_filter_ignores_surrounding_whitespace(self):
+        padded = ad.search('london', types=[' LARGE_AIRPORT '])
+        self.assertEqual(padded, ad.search('london', types=['large_airport']))
+        self.assertIn('LHR', [a['iata'] for a in padded])
+
+
+@unittest.skipIf(ad.ZoneInfo is None, 'zoneinfo unavailable')
+class TestDstFlag(unittest.TestCase):
+    def assert_dst(self, code, instant, expected):
+        self.assertEqual(ad.get_local_time(code, instant)['is_dst'], expected, (code, instant))
+
+    def test_permanent_offset_change_is_not_dst(self):
+        # Moscow: permanent UTC+4 from March 2011, permanent UTC+3 from October 2014.
+        self.assert_dst('SVO', '2010-07-01T12:00:00Z', True)
+        self.assert_dst('SVO', '2011-06-01T12:00:00Z', False)
+        self.assert_dst('SVO', '2014-12-01T12:00:00Z', False)
+
+    def test_dst_later_made_permanent(self):
+        # Turkey kept summer time in September 2016 and made it its standard time.
+        self.assert_dst('IST', '2016-07-01T12:00:00Z', True)
+        self.assert_dst('IST', '2016-11-01T12:00:00Z', False)
+
+    def test_seasonal_dst(self):
+        self.assert_dst('DUB', '2026-07-01T12:00:00Z', True)
+        self.assert_dst('DUB', '2026-01-15T12:00:00Z', False)
+        self.assert_dst('SYD', '2026-01-15T00:00:00Z', True)
+        self.assert_dst('SYD', '2026-07-15T00:00:00Z', False)
+
 if __name__ == '__main__':
     unittest.main()

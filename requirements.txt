@@ -1,3 +1,5 @@
 # No dependencies on Linux and macOS: everything used is in the standard library.
 # On Windows, zoneinfo needs the tzdata package for the time zone helpers.
+# Linux and macOS use the system time zone database; where there is none (slim or
+# Alpine container images), install it with: pip install tzdata
 tzdata; sys_platform == 'win32'
