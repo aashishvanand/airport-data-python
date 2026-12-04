@@ -38642,7 +38642,7 @@
   {
     "iata": "DAS",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -45272,7 +45272,7 @@
     "airport": "Zhangjiajie Hehua Airport",
     "latitude": 29.10712,
     "longitude": 110.445685,
-    "elevation_ft": 8530,
+    "elevation_ft": 712,
     "type": "small_airport",
     "scheduled_service": "TRUE",
     "wikipedia": "https://en.wikipedia.org/wiki/Zhangjiajie_Hehua_Airport",
@@ -59483,7 +59483,7 @@
   {
     "iata": "GHK",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -63114,7 +63114,7 @@
   {
     "iata": "GSL",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -72539,7 +72539,7 @@
     "airport": "Delingha Airport",
     "latitude": 37.125,
     "longitude": 97.268611,
-    "elevation_ft": 9843,
+    "elevation_ft": 9380,
     "type": "small_airport",
     "scheduled_service": "TRUE",
     "wikipedia": "https://en.wikipedia.org/wiki/Delingha_Airport",
@@ -97114,7 +97114,7 @@
   {
     "iata": "LAK",
     "icao": "CYKD",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -112393,7 +112393,7 @@
     "airport": "Mianyang Nanjiao Airport",
     "latitude": 31.427633,
     "longitude": 104.747139,
-    "elevation_ft": 7874,
+    "elevation_ft": 1703,
     "type": "medium_airport",
     "scheduled_service": "TRUE",
     "wikipedia": "https://en.wikipedia.org/wiki/Mianyang_Airport",
@@ -188921,7 +188921,7 @@
   {
     "iata": "TNS",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -212408,7 +212408,7 @@
   {
     "iata": "YCK",
     "icao": "CYVL",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213090,7 +213090,7 @@
   {
     "iata": "YDU",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213134,7 +213134,7 @@
   {
     "iata": "YDW",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213706,7 +213706,7 @@
   {
     "iata": "YFJ",
     "icao": "CYWE",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213728,7 +213728,7 @@
   {
     "iata": "YFL",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213772,7 +213772,7 @@
   {
     "iata": "YFR",
     "icao": "CYFR",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213794,7 +213794,7 @@
   {
     "iata": "YFS",
     "icao": "CYFS",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -213970,7 +213970,7 @@
   {
     "iata": "YGH",
     "icao": "CYGH",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -214521,7 +214521,7 @@
   {
     "iata": "YHI",
     "icao": "CYHI",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -214763,7 +214763,7 @@
   {
     "iata": "YHY",
     "icao": "CYHY",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -215115,7 +215115,7 @@
   {
     "iata": "YJF",
     "icao": "CYJF",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -215753,7 +215753,7 @@
   {
     "iata": "YLE",
     "icao": "CEM3",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -216061,7 +216061,7 @@
   {
     "iata": "YLT",
     "icao": "CYLT",
-    "time": "America/Iqaluit",
+    "time": "America/Pangnirtung",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -217051,7 +217051,7 @@
   {
     "iata": "YNX",
     "icao": "",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -217117,7 +217117,7 @@
   {
     "iata": "YOA",
     "icao": "CYOA",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -217535,7 +217535,7 @@
   {
     "iata": "YPC",
     "icao": "CYPC",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -218349,7 +218349,7 @@
   {
     "iata": "YQT",
     "icao": "CYQT",
-    "time": "America/Toronto",
+    "time": "America/Thunder_Bay",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -218525,7 +218525,7 @@
   {
     "iata": "YRA",
     "icao": "CYRA",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -218613,7 +218613,7 @@
   {
     "iata": "YRE",
     "icao": "",
-    "time": "America/Iqaluit",
+    "time": "America/Pangnirtung",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -219053,7 +219053,7 @@
   {
     "iata": "YSG",
     "icao": "CYLK",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -219185,7 +219185,7 @@
   {
     "iata": "YSM",
     "icao": "CYSM",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -219405,7 +219405,7 @@
   {
     "iata": "YSY",
     "icao": "CYSY",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -219933,7 +219933,7 @@
   {
     "iata": "YUB",
     "icao": "CYUB",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -220285,7 +220285,7 @@
   {
     "iata": "YVM",
     "icao": "CYVM",
-    "time": "America/Iqaluit",
+    "time": "America/Pangnirtung",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -220307,7 +220307,7 @@
   {
     "iata": "YVN",
     "icao": "CYVN",
-    "time": "America/Iqaluit",
+    "time": "America/Pangnirtung",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -220373,7 +220373,7 @@
   {
     "iata": "YVQ",
     "icao": "CYVQ",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -220593,7 +220593,7 @@
   {
     "iata": "YWJ",
     "icao": "CYWJ",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -220791,7 +220791,7 @@
   {
     "iata": "YWY",
     "icao": "CYWY",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -221011,7 +221011,7 @@
   {
     "iata": "YXP",
     "icao": "CYXP",
-    "time": "America/Iqaluit",
+    "time": "America/Pangnirtung",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -221737,7 +221737,7 @@
   {
     "iata": "YZF",
     "icao": "CYZF",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -222771,7 +222771,7 @@
   {
     "iata": "ZFM",
     "icao": "CZFM",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -222793,7 +222793,7 @@
   {
     "iata": "ZFN",
     "icao": "CZFN",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -322565,7 +322565,7 @@
   {
     "iata": "",
     "icao": "CEV9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -373143,7 +373143,7 @@
   {
     "iata": "",
     "icao": "CET9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -375123,7 +375123,7 @@
   {
     "iata": "",
     "icao": "CET4",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -380491,7 +380491,7 @@
   {
     "iata": "",
     "icao": "CBC2",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -7,
     "country_code": "CA",
     "continent": "NA",
@@ -381349,7 +381349,7 @@
   {
     "iata": "",
     "icao": "CBD6",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -383329,7 +383329,7 @@
   {
     "iata": "",
     "icao": "CBH4",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -383659,7 +383659,7 @@
   {
     "iata": "",
     "icao": "CEU9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -386035,7 +386035,7 @@
   {
     "iata": "",
     "icao": "CYJP",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -396089,7 +396089,7 @@
   {
     "iata": "",
     "icao": "CKQ4",
-    "time": "America/Winnipeg",
+    "time": "America/Rainy_River",
     "utc": -5,
     "country_code": "CA",
     "continent": "NA",
@@ -400621,7 +400621,7 @@
   {
     "iata": "",
     "icao": "CED8",
-    "time": "America/Toronto",
+    "time": "America/Thunder_Bay",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -400687,7 +400687,7 @@
   {
     "iata": "",
     "icao": "CML5",
-    "time": "America/Toronto",
+    "time": "America/Thunder_Bay",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -400775,7 +400775,7 @@
   {
     "iata": "",
     "icao": "CKE6",
-    "time": "America/Toronto",
+    "time": "America/Thunder_Bay",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -400863,7 +400863,7 @@
   {
     "iata": "",
     "icao": "CTI2",
-    "time": "America/Toronto",
+    "time": "America/Thunder_Bay",
     "utc": -4,
     "country_code": "CA",
     "continent": "NA",
@@ -401061,7 +401061,7 @@
   {
     "iata": "",
     "icao": "CER6",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401149,7 +401149,7 @@
   {
     "iata": "",
     "icao": "CRE2",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401237,7 +401237,7 @@
   {
     "iata": "",
     "icao": "CED7",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401303,7 +401303,7 @@
   {
     "iata": "",
     "icao": "CEN7",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401457,7 +401457,7 @@
   {
     "iata": "",
     "icao": "CEL7",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401545,7 +401545,7 @@
   {
     "iata": "",
     "icao": "CEZ7",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401699,7 +401699,7 @@
   {
     "iata": "",
     "icao": "CYD2",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401787,7 +401787,7 @@
   {
     "iata": "",
     "icao": "CES9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -401897,7 +401897,7 @@
   {
     "iata": "",
     "icao": "CED9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402007,7 +402007,7 @@
   {
     "iata": "",
     "icao": "CEF8",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402227,7 +402227,7 @@
   {
     "iata": "",
     "icao": "CJP5",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402315,7 +402315,7 @@
   {
     "iata": "",
     "icao": "CEB9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402447,7 +402447,7 @@
   {
     "iata": "",
     "icao": "CFV5",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402557,7 +402557,7 @@
   {
     "iata": "",
     "icao": "CEP9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402667,7 +402667,7 @@
   {
     "iata": "",
     "icao": "CEU8",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402777,7 +402777,7 @@
   {
     "iata": "",
     "icao": "CKP8",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402865,7 +402865,7 @@
   {
     "iata": "",
     "icao": "CEW8",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -402975,7 +402975,7 @@
   {
     "iata": "",
     "icao": "CEG9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -403085,7 +403085,7 @@
   {
     "iata": "",
     "icao": "CFW5",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -403173,7 +403173,7 @@
   {
     "iata": "",
     "icao": "CTM7",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -403283,7 +403283,7 @@
   {
     "iata": "",
     "icao": "CEQ8",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",
@@ -403393,7 +403393,7 @@
   {
     "iata": "",
     "icao": "CEN9",
-    "time": "America/Edmonton",
+    "time": "America/Yellowknife",
     "utc": -6,
     "country_code": "CA",
     "continent": "NA",

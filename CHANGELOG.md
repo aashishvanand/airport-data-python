@@ -24,9 +24,10 @@ Brings the library in line with airport-data-js 4.1.1: the same dataset and the 
 
 ### Fixed
 - `find_nearby_airports` and `find_nearest_airport` skipped airports at latitude or longitude 0.
-- **Elevation** ([#8](https://github.com/aashishvanand/airport-data-python/issues/8)): `elevation_ft` now comes from OurAirports for every airport it can be matched to (code plus coordinates within 10 km). 5,971 values were corrected (SIN 193068 → 22 ft, EYW 19371 → 3 ft, SLE 4054 → 214 ft, ...) and 3,681 missing values were filled. 3 unmatched airports with impossible values are now `null`. `scripts/fix_airport_data.py` re-applies the correction.
+- **Elevation** ([#8](https://github.com/aashishvanand/airport-data-python/issues/8)): `elevation_ft` now comes from OurAirports for every airport it can be matched to (code plus coordinates within 10 km). 5,971 values were corrected (SIN 193068 → 22 ft, EYW 19371 → 3 ft, SLE 4054 → 214 ft, ...) and 3,681 missing values were filled. 3 unmatched airports with impossible values are now `null`. Zhangjiajie (DYG), Mianyang (MIG) and Delingha (HXD) had their runway length stored as elevation, in OurAirports too; they are now 712, 1,703 and 9,380 ft. `scripts/fix_airport_data.py` re-applies the correction.
 - **Fuzzy search** matches typos in multi-word airport names: `search('John F Kenedy')` finds JFK and `search('Charles de Gaule')` finds CDG.
-- **Retired time zone names**: 131 airports used names such as `Europe/Kiev`, `America/Godthab` and `America/Yellowknife`. They now use the current names (`Europe/Kyiv`, `America/Nuuk`, `America/Edmonton`), and the time helpers map retired names, so they work on systems whose tz database omits the old aliases.
+- **Time zones on minimal tz databases**: a tz database built without IANA's `backward` file lacks 97 of the dataset's zone names (1,871 airports, including `Europe/Stockholm`, `Europe/Oslo` and `Asia/Kuala_Lumpur`). The time helpers now fall back to the zone IANA links each name to, and also accept a database older than the 2022 `Europe/Kiev` → `Europe/Kyiv` rename. `time_zone` still reports the airport's own zone. The maps in `airports/_tz_data.py` are generated from tzdb 2026f by `scripts/generate_tz_data.py`.
+- **Retired spellings**: 59 airports moved to current names (`Europe/Kiev` → `Europe/Kyiv`, `America/Godthab` → `America/Nuuk`), and `get_airports_by_timezone` accepts either spelling.
 
 ## [3.1.0] - 2026-03-11
 

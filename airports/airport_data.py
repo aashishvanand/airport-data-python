@@ -14,6 +14,18 @@ except ImportError:  # pragma: no cover - Python < 3.9
     ZoneInfo = None
     ZoneInfoNotFoundError = Exception
 
+from ._tz_data import TZ_BACKWARD_LINKS, TZ_RENAMES
+
+# Retired spellings by current name, e.g. 'Europe/Kyiv' -> ['Europe/Kiev'].
+_TZ_RETIRED_NAMES: Dict[str, List[str]] = {}
+for _retired, _current in TZ_RENAMES.items():
+    _TZ_RETIRED_NAMES.setdefault(_current, []).append(_retired)
+
+
+def _tz_key(name: str) -> str:
+    """One key per location, so 'Europe/Kiev' and 'Europe/Kyiv' index together."""
+    return TZ_RENAMES.get(name, name)
+
 # Load the gzipped JSON data from the data directory
 data_file_path = os.path.join(os.path.dirname(__file__), 'data', 'airports.gz')
 with gzip.open(data_file_path, 'rt', encoding='utf-8') as f:
@@ -53,7 +65,7 @@ for _airport in airports:
 
     _tz = _airport.get("time", "")
     if _tz:
-        _timezone_index[_tz].append(_airport)
+        _timezone_index[_tz_key(_tz)].append(_airport)
 
     _name = _airport.get("airport", "").lower()
     if _name:
@@ -482,7 +494,8 @@ def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
     Finds all airports within a specific timezone.
     
     Args:
-        timezone: The timezone identifier (e.g., 'Europe/London')
+        timezone: The timezone identifier (e.g., 'Europe/London'). Retired spellings
+            match their current name: 'Europe/Kiev' finds airports in 'Europe/Kyiv'.
     
     Returns:
         A list of matching airports
@@ -493,7 +506,7 @@ def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
     if not timezone:
         raise ValueError("Timezone cannot be empty.")
     
-    return list(_timezone_index.get(timezone, []))
+    return list(_timezone_index.get(_tz_key(timezone.strip()), []))
 
 def get_airport_links(code: str) -> Optional[Dict[str, Optional[str]]]:
     """
@@ -1128,11 +1141,11 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             score, match_type = 3000, 'icao'
         elif fuzzy and max_edits > 0:
             best = distance(city) if city else max_edits + 1
-            if best > max_edits:
+            if best > 0:
                 if len(q_tokens) == 1:
                     for token in name_tokens:
                         best = min(best, distance(token))
-                        if best == 1:
+                        if best <= 1:
                             break
                 else:
                     best = min(best, multi_token_distance(name_tokens))
@@ -1307,57 +1320,48 @@ def _to_utc_datetime(date: Any) -> datetime:
     raise ValueError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
 
 
-# Retired IANA zone names and their current names. Some tz databases (e.g. minimal
-# Linux images) leave out these backward-compatible aliases, so resolve them first.
-LEGACY_TIMEZONES = {
-    'America/Godthab': 'America/Nuuk',
-    'America/Pangnirtung': 'America/Iqaluit',
-    'America/Rainy_River': 'America/Winnipeg',
-    'America/Thunder_Bay': 'America/Toronto',
-    'America/Nipigon': 'America/Toronto',
-    'America/Yellowknife': 'America/Edmonton',
-    'America/Montreal': 'America/Toronto',
-    'America/Santa_Isabel': 'America/Tijuana',
-    'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
-    'America/Indianapolis': 'America/Indiana/Indianapolis',
-    'Europe/Kiev': 'Europe/Kyiv',
-    'Europe/Uzhgorod': 'Europe/Kyiv',
-    'Europe/Zaporozhye': 'Europe/Kyiv',
-    'Asia/Calcutta': 'Asia/Kolkata',
-    'Asia/Katmandu': 'Asia/Kathmandu',
-    'Asia/Rangoon': 'Asia/Yangon',
-    'Asia/Saigon': 'Asia/Ho_Chi_Minh',
-    'Asia/Dacca': 'Asia/Dhaka',
-    'Asia/Thimbu': 'Asia/Thimphu',
-    'Asia/Ulan_Bator': 'Asia/Ulaanbaatar',
-    'Asia/Choibalsan': 'Asia/Ulaanbaatar',
-    'Asia/Chongqing': 'Asia/Shanghai',
-    'Asia/Harbin': 'Asia/Shanghai',
-    'Asia/Kashgar': 'Asia/Urumqi',
-    'Atlantic/Faeroe': 'Atlantic/Faroe',
-    'Australia/Currie': 'Australia/Hobart',
-    'Pacific/Enderbury': 'Pacific/Kanton',
-    'Pacific/Johnston': 'Pacific/Honolulu',
-    'Pacific/Ponape': 'Pacific/Pohnpei',
-    'Pacific/Truk': 'Pacific/Chuuk',
-    'Africa/Asmera': 'Africa/Asmara',
-}
+def _zone_candidates(name: str) -> List[str]:
+    """Names to try for a stored zone, best first.
+
+    1. The current name, then its retired spellings: tz databases before 2022b only
+       know 'Europe/Kiev', later ones built without 'backward' only 'Europe/Kyiv'.
+    2. The zone each of those links to in 'backward', for databases built without it,
+       where even current names like 'Europe/Stockholm' (-> 'Europe/Berlin') are missing.
+    """
+    current = _tz_key(name)
+    names = [current, *_TZ_RETIRED_NAMES.get(current, []), name]
+    names += [TZ_BACKWARD_LINKS[n] for n in names if n in TZ_BACKWARD_LINKS]
+    return list(dict.fromkeys(names))
 
 
-def _get_zone(code: str):
+def _load_zone(name: str):
+    for candidate in _zone_candidates(name):
+        try:
+            return ZoneInfo(candidate)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return None
+
+
+def _get_airport_zone(code: str):
+    """(stored zone name, ZoneInfo) for an airport, or None if it is not found."""
     airport = _get_airport_by_code(code)
     if not airport or not airport.get('time'):
         return None
     if ZoneInfo is None:  # pragma: no cover
         raise RuntimeError("Time zone helpers require Python 3.9+ (zoneinfo).")
-    zone = LEGACY_TIMEZONES.get(airport['time'], airport['time'])
-    try:
-        return ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError):
+    zone = _load_zone(airport['time'])
+    if zone is None:
         raise ValueError(
             f"Unknown time zone '{airport['time']}' for airport {code}. "
             "On Windows, install the 'tzdata' package."
         )
+    return airport['time'], zone
+
+
+def _get_zone(code: str):
+    found = _get_airport_zone(code)
+    return found and found[1]
 
 
 def _offset_minutes(local: datetime) -> int:
@@ -1410,9 +1414,10 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     Raises:
         ValueError: If the date is invalid
     """
-    zone = _get_zone(code)
-    if zone is None:
+    found = _get_airport_zone(code)
+    if found is None:
         return None
+    zone_name, zone = found
     local = _to_utc_datetime(date).astimezone(zone)
     offset = _offset_minutes(local)
 
@@ -1426,7 +1431,7 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     time_str = f"{local.hour:02d}:{local.minute:02d}:{local.second:02d}"
     offset_str = _format_offset(offset)
     return {
-        'time_zone': zone.key,
+        'time_zone': zone_name,
         'iso': f"{date_str}T{time_str}{offset_str}",
         'date': date_str,
         'time': time_str,

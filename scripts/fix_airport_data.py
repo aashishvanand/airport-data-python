@@ -7,8 +7,10 @@ Correct known data problems in airports/data/airports.json.
    IATA code, and only when the OurAirports record lies within MAX_MATCH_KM of the
    dataset's coordinates. Unmatched airports whose elevation is physically
    impossible (above the highest airport in the world) are set to null.
-2. Time zones: replace retired IANA names (e.g. ``Europe/Kiev``) with their current
-   names, so they load on systems whose tz database omits the backward aliases.
+   ELEVATION_OVERRIDES then corrects values that are wrong in OurAirports too.
+2. Time zones: replace retired spellings of a location's IANA name (``Europe/Kiev`` ->
+   ``Europe/Kyiv``, from tzdb's 'backward' file). Merged zones such as
+   ``America/Yellowknife`` keep their own name; the library resolves them at runtime.
 
 Run it, then regenerate the compressed file:
 
@@ -28,13 +30,21 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from airports.airport_data import LEGACY_TIMEZONES  # noqa: E402
+from airports._tz_data import TZ_RENAMES  # noqa: E402
 
 MAX_MATCH_KM = 10.0
 # Daocheng Yading (DCY), the highest airport in the world, is 14,472 ft.
 MAX_PLAUSIBLE_ELEVATION_FT = 14_600
 # Dead Sea area is about -1,400 ft; nothing with a runway sits lower.
 MIN_PLAUSIBLE_ELEVATION_FT = -1_500
+
+# Wrong in OurAirports as well: these hold the runway length (2,600 m, 2,400 m and
+# 3,000 m in feet), not the field elevation. ICAO -> (elevation_ft, source).
+ELEVATION_OVERRIDES = {
+    'ZGDY': (712, 'https://en.wikipedia.org/wiki/Zhangjiajie_Hehua_International_Airport'),
+    'ZUMY': (1703, 'https://zh.wikipedia.org/wiki/绵阳南郊机场 (aerodrome elevation 519.2 m)'),
+    'ZLDL': (9380, 'https://en.wikipedia.org/wiki/Delingha_Airport'),
+}
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -86,9 +96,16 @@ def find_match(airport, indexes):
 
 
 def fix_elevations(airports, indexes):
-    stats = {'updated': 0, 'filled': 0, 'unchanged': 0, 'nulled': 0, 'unmatched': 0}
+    stats = {'updated': 0, 'filled': 0, 'unchanged': 0, 'nulled': 0, 'unmatched': 0,
+             'overridden': 0}
     for airport in airports:
         current = airport.get('elevation_ft')
+        override = ELEVATION_OVERRIDES.get(airport.get('icao'))
+        if override:
+            if current != override[0]:
+                stats['overridden'] += 1
+            airport['elevation_ft'] = override[0]
+            continue
         row = find_match(airport, indexes)
         reference = to_number(row['elevation_ft']) if row else None
         if reference is not None:
@@ -113,8 +130,8 @@ def fix_timezones(airports):
     changed = 0
     for airport in airports:
         current = airport.get('time')
-        if current in LEGACY_TIMEZONES:
-            airport['time'] = LEGACY_TIMEZONES[current]
+        if current in TZ_RENAMES:
+            airport['time'] = TZ_RENAMES[current]
             changed += 1
     return changed
 
