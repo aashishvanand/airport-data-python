@@ -1045,14 +1045,40 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
         return d
 
     def multi_token_distance(name_tokens) -> int:
-        # Every query word must match some name word; the edits add up and the total
-        # must stay within the query's budget ("john f kenedy" -> John F. Kennedy).
-        total = 0
+        # Every query word must match a different name word; the edits add up and the
+        # total must stay within the query's budget ("john f kenedy" -> John F. Kennedy,
+        # but not "john john kenedy", which has one "john" too many).
+        if len(q_tokens) > len(name_tokens):
+            return max_edits + 1
+        candidates = []
         for token in q_tokens:
-            total += min((token_distance(token, n) for n in name_tokens), default=max_edits + 1)
-            if total > max_edits:
+            options = sorted((d, j) for j, n in enumerate(name_tokens)
+                             if (d := token_distance(token, n)) <= max_edits)
+            if not options:
                 return max_edits + 1
-        return total
+            candidates.append(options)
+        # Words with the fewest options first, so dead ends are found early.
+        order = sorted(range(len(candidates)), key=lambda k: len(candidates[k]))
+        best = max_edits + 1
+        used = set()
+
+        def assign(pos: int, total: int) -> None:
+            nonlocal best
+            if total >= best:
+                return
+            if pos == len(order):
+                best = total
+                return
+            for d, j in candidates[order[pos]]:
+                if total + d >= best:
+                    break
+                if j not in used:
+                    used.add(j)
+                    assign(pos + 1, total + d)
+                    used.discard(j)
+
+        assign(0, 0)
+        return best
 
     def passes(airport: Dict[str, Any]) -> bool:
         if scheduled_only and not _has_scheduled_service(airport):

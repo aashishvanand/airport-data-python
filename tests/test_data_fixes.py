@@ -35,6 +35,11 @@ class TestFuzzyMultiWordNames(unittest.TestCase):
     def test_every_word_must_match(self):
         self.assertEqual(ad.search('Kenedy Zzzzzzzz'), [])
 
+    def test_each_word_matches_a_distinct_name_word(self):
+        # JFK's name has one "john", so a repeated word must not reuse it.
+        self.assertNotIn('JFK', [a['iata'] for a in ad.search('john john kenedy', limit=50)])
+        self.assertEqual(ad.search('kenedy john')[0]['iata'], 'JFK')
+
     def test_fuzzy_off(self):
         self.assertEqual(ad.search('John F Kenedy', fuzzy=False), [])
 
