@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airports-py"
+dynamic = ["version"]
+description = "A comprehensive library providing easy retrieval of airport data based on IATA, ICAO, city codes, country codes, and continents. Features geographic search, distance calculation, timezone lookup, and external links integration."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "CC-BY-4.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Aashish Vivekanand", email = "aashishvanand@gmail.com" }]
+keywords = [
+    "airport", "iata", "icao", "data", "library", "aviation", "travel", "geography", "lookup",
+    "codes", "continent", "city", "country", "flightradar24", "radarbox", "flightaware",
+    "distance", "coordinates", "timezone", "search", "autocomplete", "filtering", "geospatial",
+    "proximity", "navigation",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Database",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = [
+    # zoneinfo needs a time zone database; Windows has none built in
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "build>=1.0.0",
+    "twine>=6.1.0",
+    "ruff>=0.17",
+    "mypy>=1.19",
+]
+
+[project.urls]
+Homepage = "https://airportdata.dev"
+"Source Code" = "https://github.com/aashishvanand/airport-data-python"
+"Bug Reports" = "https://github.com/aashishvanand/airport-data-python/issues"
+Documentation = "https://github.com/aashishvanand/airport-data-python#readme"
+
+[tool.setuptools]
+packages = ["airports"]
+
+[tool.setuptools.dynamic]
+version = { attr = "airports.__version__" }
+
+[tool.setuptools.package-data]
+# airports.json is the source of airports.gz and is not packaged.
+airports = ["data/airports.gz", "data/tools.json", "py.typed"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+
+[tool.mypy]
+files = ["airports"]
+check_untyped_defs = true

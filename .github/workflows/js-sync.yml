@@ -1,0 +1,106 @@
+# Compares the dataset and the tool definitions with airport-data-js every week, and
+# opens an issue when they differ. It changes nothing itself.
+name: Compare with airport-data-js
+
+on:
+  schedule:
+    - cron: '0 7 * * 1' # Mondays 07:00 UTC, an hour after the airport-data-js refresh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-sync
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      differs: ${{ steps.compare.outputs.differs }}
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: aashishvanand/airport-data-js
+        path: js
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24.x
+
+    - name: Compare
+      id: compare
+      run: |
+        cp js/src/tools.ts "$RUNNER_TEMP/tools.mts"
+        node -e 'import(process.env.RUNNER_TEMP + "/tools.mts").then(t => console.log(JSON.stringify(t.airportTools)))' > "$RUNNER_TEMP/tools.json"
+
+        # Exit code 1 means "differs"; a crash also gives 1, but then the report is empty.
+        DIFFERS=false
+        python scripts/compare_js_data.py js/data/airports.json > "$RUNNER_TEMP/data.md" || DIFFERS=true
+        python scripts/sync_js_tools.py "$RUNNER_TEMP/tools.json" --check > "$RUNNER_TEMP/tools.md" || DIFFERS=true
+        test -s "$RUNNER_TEMP/data.md"
+        test -s "$RUNNER_TEMP/tools.md"
+        {
+          echo '## Dataset'
+          echo
+          cat "$RUNNER_TEMP/data.md"
+          echo
+          echo '## Tool definitions'
+          echo
+          cat "$RUNNER_TEMP/tools.md"
+          echo
+          echo 'To update: copy `data/airports.json` from airport-data-js to `airports/data/` and run `python scripts/generate_airports_gz.py`; for the tools, follow the steps at the top of `scripts/sync_js_tools.py`.'
+        } > "$RUNNER_TEMP/body.md"
+        cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "differs=$DIFFERS" >> "$GITHUB_OUTPUT"
+
+    - name: Upload report
+      if: steps.compare.outputs.differs == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: report
+        path: ${{ runner.temp }}/body.md
+        retention-days: 7
+
+  # Separate, so that code from airport-data-js never runs next to a write token.
+  report:
+    needs: compare
+    if: needs.compare.outputs.differs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+    - name: Download report
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: report
+        path: ${{ runner.temp }}
+
+    - name: Open or update the issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        gh label create js-sync --color 0E8A16 --description "Differences from airport-data-js" 2>/dev/null || true
+        OPEN=$(gh issue list --label js-sync --state open --limit 1 --json number --jq '.[0].number // ""')
+        if [ -n "$OPEN" ]; then
+          gh issue edit "$OPEN" --body-file "$RUNNER_TEMP/body.md"
+        else
+          gh issue create --title "Sync with airport-data-js" --label js-sync --body-file "$RUNNER_TEMP/body.md"
+        fi

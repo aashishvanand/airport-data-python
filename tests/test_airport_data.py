@@ -388,10 +388,9 @@ class TestAirportData(unittest.TestCase):
         self.assertGreater(matrix['distances']['LHR']['JFK'], 3000)
 
     def test_calculate_distance_matrix_invalid_codes(self):
-        """Test distance matrix with invalid codes (invalid codes are silently skipped)"""
-        matrix = airport_data.calculate_distance_matrix(['SIN', 'INVALID'])
-        # Only valid airports should be in the result
-        self.assertEqual(len(matrix['airports']), 1)
+        """Test that an unknown code raises instead of being skipped"""
+        with self.assertRaises(ValueError):
+            airport_data.calculate_distance_matrix(['SIN', 'INVALID'])
 
     def test_find_nearest_airport(self):
         """Test finding nearest airport to coordinates"""
@@ -498,8 +497,9 @@ class TestAirportData(unittest.TestCase):
         self.assertTrue(airport_data.is_airport_operational('WSSS'))
 
     def test_is_airport_operational_invalid(self):
-        """Test operational check with invalid code returns False"""
-        self.assertFalse(airport_data.is_airport_operational('INVALID'))
+        """Test that an unknown code raises instead of looking like "not operational\""""
+        with self.assertRaises(ValueError):
+            airport_data.is_airport_operational('INVALID')
 
 
 if __name__ == '__main__':
