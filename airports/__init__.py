@@ -1,0 +1,83 @@
+"""Airport data by IATA, ICAO, city, country and continent code, with search,
+distance, statistics and local-time helpers.
+
+Everything here can also be imported from ``airports.airport_data``.
+"""
+
+from .airport_data import (
+    calculate_distance,
+    calculate_distance_matrix,
+    find_airports,
+    find_nearby_airports,
+    find_nearest_airport,
+    format_airport_time,
+    get_airport_by_city_code,
+    get_airport_by_continent,
+    get_airport_by_country_code,
+    get_airport_by_iata,
+    get_airport_by_icao,
+    get_airport_count,
+    get_airport_links,
+    get_airport_stats_by_continent,
+    get_airport_stats_by_country,
+    get_airports_by_city,
+    get_airports_by_city_code,
+    get_airports_by_timezone,
+    get_airports_by_type,
+    get_autocomplete_suggestions,
+    get_largest_airports_by_continent,
+    get_local_time,
+    get_multiple_airports,
+    get_utc_offset,
+    is_airport_operational,
+    normalize_text,
+    preload,
+    search,
+    search_by_name,
+    validate_iata_code,
+    validate_icao_code,
+)
+from .errors import AirportDataError, AirportNotFoundError, ValidationError
+from .tools import airport_tools, execute_tool
+
+# The package version; pyproject.toml reads it from here.
+__version__ = "4.0.0"
+
+__all__ = [
+    "AirportDataError",
+    "AirportNotFoundError",
+    "ValidationError",
+    "airport_tools",
+    "calculate_distance",
+    "calculate_distance_matrix",
+    "execute_tool",
+    "find_airports",
+    "find_nearby_airports",
+    "find_nearest_airport",
+    "format_airport_time",
+    "get_airport_by_city_code",
+    "get_airport_by_continent",
+    "get_airport_by_country_code",
+    "get_airport_by_iata",
+    "get_airport_by_icao",
+    "get_airport_count",
+    "get_airport_links",
+    "get_airport_stats_by_continent",
+    "get_airport_stats_by_country",
+    "get_airports_by_city",
+    "get_airports_by_city_code",
+    "get_airports_by_timezone",
+    "get_airports_by_type",
+    "get_autocomplete_suggestions",
+    "get_largest_airports_by_continent",
+    "get_local_time",
+    "get_multiple_airports",
+    "get_utc_offset",
+    "is_airport_operational",
+    "normalize_text",
+    "preload",
+    "search",
+    "search_by_name",
+    "validate_iata_code",
+    "validate_icao_code",
+]

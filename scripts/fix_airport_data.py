@@ -8,7 +8,9 @@ Correct known data problems in airports/data/airports.json.
    dataset's coordinates. Unmatched airports whose elevation is physically
    impossible (above the highest airport in the world) are set to null.
    ELEVATION_OVERRIDES then corrects values that are wrong in OurAirports too.
-2. Time zones: replace retired spellings of a location's IANA name (``Europe/Kiev`` ->
+2. Cities and runways: CITY_OVERRIDES corrects garbled municipality names and
+   RUNWAY_OVERRIDES impossible runway lengths.
+3. Time zones: replace retired spellings of a location's IANA name (``Europe/Kiev`` ->
    ``Europe/Kyiv``, from tzdb's 'backward' file). Merged zones such as
    ``America/Yellowknife`` keep their own name; the library resolves them at runtime.
 
@@ -38,12 +40,30 @@ MAX_PLAUSIBLE_ELEVATION_FT = 14_600
 # Dead Sea area is about -1,400 ft; nothing with a runway sits lower.
 MIN_PLAUSIBLE_ELEVATION_FT = -1_500
 
-# Wrong in OurAirports as well: these hold the runway length (2,600 m, 2,400 m and
-# 3,000 m in feet), not the field elevation. ICAO -> (elevation_ft, source).
+# Wrong in OurAirports as well: the first three hold the runway length (2,600 m, 2,400 m
+# and 3,000 m in feet); ZUWL, ZLHX and YCMW hold the elevation in metres; ZUZH is simply
+# off. Same list as airport-data-js. ICAO -> (elevation_ft, source).
 ELEVATION_OVERRIDES = {
     'ZGDY': (712, 'https://en.wikipedia.org/wiki/Zhangjiajie_Hehua_International_Airport'),
     'ZUMY': (1703, 'https://zh.wikipedia.org/wiki/绵阳南郊机场 (aerodrome elevation 519.2 m)'),
     'ZLDL': (9380, 'https://en.wikipedia.org/wiki/Delingha_Airport'),
+    'ZUWL': (5730, 'https://en.wikipedia.org/wiki/Chongqing_Xiannüshan_Airport (1,746.5 m)'),
+    'ZLHX': (9662, 'https://en.wikipedia.org/wiki/Huatugou_Airport (2,945 m)'),
+    'ZUZH': (6483, "https://en.wikipedia.org/wiki/Panzhihua_Bao'anying_Airport (1,976 m)"),
+    'YCMW': (780, 'https://en.wikipedia.org/wiki/Camooweal_Airport (780 ft)'),
+}
+
+# ICAO -> city, where the stored name is garbled or misspelled.
+CITY_OVERRIDES = {
+    'VVCR': 'Nha Trang',
+    'DNEN': 'Enugu',
+}
+
+# ICAO -> longest runway in feet, where the stored length was -10 (values from
+# airport-data-js, which takes them from OurAirports).
+RUNWAY_OVERRIDES = {
+    'YKII': 5198,
+    'YMLT': 6499,
 }
 
 
@@ -126,6 +146,16 @@ def fix_elevations(airports, indexes):
     return stats
 
 
+def apply_overrides(airports, field, overrides):
+    changed = 0
+    for airport in airports:
+        value = overrides.get(airport.get('icao'))
+        if value is not None and airport.get(field) != value:
+            airport[field] = value
+            changed += 1
+    return changed
+
+
 def fix_timezones(airports):
     changed = 0
     for airport in airports:
@@ -148,11 +178,15 @@ def main():
 
     airports = json.loads(args.data.read_text(encoding='utf-8'))
     elevation_stats = fix_elevations(airports, load_ourairports(args.ourairports))
+    city_changes = apply_overrides(airports, 'city', CITY_OVERRIDES)
+    runway_changes = apply_overrides(airports, 'runway_length', RUNWAY_OVERRIDES)
     timezone_changes = fix_timezones(airports)
     args.data.write_text(json.dumps(airports, indent=2, ensure_ascii=False) + '\n',
                          encoding='utf-8')
 
     print(f"Elevation: {elevation_stats}")
+    print(f"Cities corrected: {city_changes}")
+    print(f"Runway lengths corrected: {runway_changes}")
     print(f"Time zones renamed: {timezone_changes}")
 
 

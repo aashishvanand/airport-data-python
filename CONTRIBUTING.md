@@ -44,9 +44,12 @@ Thank you for your interest in contributing! This guide covers how to set up you
    python scripts/generate_airports_gz.py
    ```
 
-4. Run the test suite:
+4. Run the test suite and the checks that CI runs:
    ```bash
    python -m pytest tests/ -v --cov=airports --cov-report=term-missing
+   ruff check .
+   mypy
+   python scripts/validate_dataset.py
    ```
 
 5. Build and validate the package:
@@ -84,16 +87,16 @@ Publishing is handled by the repository maintainers. The process is as follows:
 
 ### 1. Prepare the release
 
-1. Update the version number in `setup.py`:
+1. Update the version number in `airports/__init__.py` (`pyproject.toml` reads it from there):
    ```python
-   version="X.Y.Z",
+   __version__ = "X.Y.Z"
    ```
 
-2. Update `CHANGELOG.md` with the new version, date, and a summary of changes.
+2. In `CHANGELOG.md`, rename `[Unreleased]` to the new version and date. This section becomes the GitHub release notes, and publishing fails without it.
 
 3. Commit the version bump:
    ```bash
-   git add setup.py CHANGELOG.md
+   git add airports/__init__.py CHANGELOG.md
    git commit -m "Bump version to X.Y.Z"
    ```
 
@@ -110,12 +113,9 @@ Publishing is handled by the repository maintainers. The process is as follows:
 
 ### 3. Publish to PyPI
 
-There are two ways to trigger a production release:
+Merge `main` into the `release` branch. The publish workflow runs the full test suite across Python 3.9-3.14, builds the package and publishes it to [PyPI](https://pypi.org/p/airports-py) using trusted publishing (no API tokens needed). It tags the commit `vX.Y.Z` just before the upload and creates the GitHub release after it, so don't create either by hand.
 
-- **GitHub Release (recommended):** Create a new release on GitHub with a tag matching the version (e.g. `v3.1.0`). The publish workflow runs automatically when the release is published.
-- **Push to `release` branch:** Merge `main` into the `release` branch. The publish workflow runs automatically on push to `release`.
-
-Both paths run the full test suite across Python 3.10-3.14, build the package, and publish to [PyPI](https://pypi.org/p/airports-py) using trusted publishing (no API tokens needed).
+If the version was already released from another commit, nothing is published. If a release stops halfway, re-run its workflow run: it uploads only the missing files and creates the GitHub release if there is none. To release a different commit under a version that never reached PyPI, delete its tag first; the workflow fails until then.
 
 ### 4. Verify the release
 
