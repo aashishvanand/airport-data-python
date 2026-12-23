@@ -15,7 +15,7 @@ MATRIX = {
 }
 SG_STATS = {
     'total': 5, 'by_type': {'medium_airport': 4, 'large_airport': 1}, 'with_scheduled_service': 3,
-    'average_runway_length': 9989, 'average_elevation': 52, 'timezones': ['Asia/Singapore'],
+    'average_runway_length': 9360, 'average_elevation': 52, 'timezones': ['Asia/Singapore'],
 }
 
 

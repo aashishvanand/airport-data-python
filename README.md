@@ -4,7 +4,7 @@ A comprehensive Python library providing easy retrieval of airport data based on
 
 ## Features
 
-- 🌍 **Comprehensive airport database** with worldwide coverage (18,765 airports)
+- 🌍 **Comprehensive airport database** with worldwide coverage (18,766 airports)
 - 🔎 **Ranked search** across codes, cities and names, typo-tolerant and accent-insensitive
 - 🏙️ **City and metro-area lookups** (`"London"`, `"NYC"`, former names like `"Bombay"`)
 - 🕐 **DST-aware local time** helpers
@@ -310,7 +310,7 @@ links = airport_data.get_airport_links('SIN')
  #     ...
  #   },
  #   'with_scheduled_service': 1333,
- #   'average_runway_length': 5036,
+ #   'average_runway_length': 4958,
  #   'average_elevation': 1284,
  #   'timezones': ['America/New_York', 'America/Chicago', ...]
  # }
@@ -815,8 +815,8 @@ deactivate
 ## Data Management
 
 The airport data is stored in `airports/data/` directory:
-- `airports.json` - Source data in JSON format (4.7MB)
-- `airports.gz` - Compressed data used by the library (617KB, 86.9% compression)
+- `airports.json` - Source data in JSON format (11.6 MB)
+- `airports.gz` - Compressed data used by the library (1.2 MB, 90% compression)
 
 ### Updating Airport Data
 

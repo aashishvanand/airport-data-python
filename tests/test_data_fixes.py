@@ -38,6 +38,23 @@ class TestElevation(unittest.TestCase):
                 self.assertGreaterEqual(elevation, -1500, airport['icao'])
 
 
+class TestSync420(unittest.TestCase):
+    """Corrections that came with the airport-data-js 4.2.0 dataset."""
+
+    def test_runway_lengths(self):
+        # IST was in metres, BUF cut short, and VLC and MLA are wrong in OurAirports.
+        expected = {'IST': 13451, 'BUF': 8829, 'VLC': 10548, 'MLA': 11627}
+        for code, length in expected.items():
+            self.assertEqual(ad.get_airport_by_iata(code)[0]['runway_length'], length, code)
+
+    def test_new_airport_and_station_codes(self):
+        self.assertEqual(ad.get_airport_by_iata('ZZH')[0]['icao'], 'ZSZF')
+        # Dutch stations had the ICAO codes of unrelated airports.
+        station = ad.get_airport_by_iata('QYZ')[0]
+        self.assertEqual((station['icao'], station['elevation_ft']), ('', None))
+        self.assertEqual(ad.get_airport_by_iata('BSZ')[0]['city_code'], 'BSZ')
+
+
 class TestCities(unittest.TestCase):
     def test_corrected_names(self):
         # Issue #19: these were 'Nha Trang/nha Trang aiurportCam Ranh' and 'Enegu'.

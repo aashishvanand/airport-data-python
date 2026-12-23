@@ -1,4 +1,4 @@
-"""Expected values come from airport-data-js 4.1.1 on the same dataset."""
+"""Expected values come from airport-data-js 4.2.0 on the same dataset."""
 
 import unittest
 from datetime import datetime, timezone
@@ -32,7 +32,7 @@ class TestSearch(unittest.TestCase):
             'LON': ['LHR', 'LGW', 'STN', 'LTN', 'LCY', 'SEN'],
             'heathrow': ['LHR'],
             'frankfrut': ['FRA', 'HHN', 'KFKR', 'FFT', 'QEF', 'K6B4'],
-            'paris': ['ORY', 'CDG', 'BVA', 'XCR', 'JDP', 'JPU'],
+            'paris': ['CDG', 'ORY', 'BVA', 'XCR', 'JDP', 'JPU'],
             'zurich': ['ZRH', 'LSMD'],
             'Bombay': ['BOM', 'HLBU'],
             'lhr': ['LHR'],
@@ -50,7 +50,7 @@ class TestSearch(unittest.TestCase):
 
     def test_scores_and_match_types(self):
         ny = ad.search('New York')
-        self.assertEqual(ny[0]['score'], 8129.57)
+        self.assertEqual(ny[0]['score'], 8129.51)
         self.assertEqual(ny[0]['match_type'], 'city')
         self.assertEqual(ny[1]['match_type'], 'city_code')
         self.assertEqual(ad.search('KJFK')[0]['match_type'], 'icao')
@@ -59,7 +59,7 @@ class TestSearch(unittest.TestCase):
         self.assertNotIn('score', ad.get_airport_by_iata('JFK')[0])
 
     def test_options(self):
-        self.assertEqual(codes(ad.search('paris', scheduled_only=True, limit=3)), ['ORY', 'CDG', 'BVA'])
+        self.assertEqual(codes(ad.search('paris', scheduled_only=True, limit=3)), ['CDG', 'ORY', 'BVA'])
         self.assertEqual(codes(ad.search('london', country_code='gb', types=['large_airport'])),
                          ['LHR', 'LGW', 'STN', 'LTN', 'LCY'])
         self.assertEqual(ad.search('frankfrut', fuzzy=False), [])
@@ -95,7 +95,7 @@ class TestCityLookups(unittest.TestCase):
         self.assertEqual(top6('sao paulo'), ['GRU', 'CGH', 'RTE'])
         self.assertEqual(top6('Bombay'), ['BOM'])
         self.assertEqual(top6('New York'), ['JFK', 'LGA', 'TSS', 'JRA', 'NYS', 'JRB'])
-        self.assertEqual(top6('Paris'), ['ORY', 'CDG', 'KPRG', 'LBG', 'PRX', 'PHT'])
+        self.assertEqual(top6('Paris'), ['CDG', 'ORY', 'KPRG', 'LBG', 'PRX', 'PHT'])
         self.assertEqual(top6('Nowhere'), [])
         self.assertEqual(len(ad.get_airports_by_city('London')), 10)
         with self.assertRaises(ValueError):
@@ -131,7 +131,7 @@ class TestNearbyAndLimits(unittest.TestCase):
 
 class TestDataAndCodes(unittest.TestCase):
     def test_new_fields_filters_and_codes(self):
-        self.assertEqual(ad.get_airport_count(), 18765)
+        self.assertEqual(ad.get_airport_count(), 18766)
         faa = ad.find_airports({'faa_code': '80f'})
         self.assertEqual(len(faa), 1)
         self.assertEqual((faa[0]['iata'], faa[0]['icao'], faa[0]['faa_code']), ('ATE', '', '80F'))
