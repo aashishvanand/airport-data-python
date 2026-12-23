@@ -1,25 +1,35 @@
-# Build and publish Python package - runs only on release branch and GitHub releases
+# Build and publish the Python package. A push to the release branch publishes the version
+# in airports/__init__.py to PyPI, then tags it and creates the GitHub release. A push
+# that does not change the version publishes nothing.
 name: Publish Python Package
 
 on:
   push:
     branches:
       - release
-  release:
-    types: [published]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -44,11 +54,17 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is-new: ${{ steps.version.outputs.is-new }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -58,18 +74,31 @@ jobs:
     - name: Install build dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install build==1.2.2 twine==6.0.1
+        pip install build==1.6.1 twine==7.0.0
 
-    - name: Check for airports data file
+    - name: Validate dataset
+      run: python scripts/validate_dataset.py
+
+    - name: Check version
+      id: version
       run: |
-        if [ ! -f "airports/data/airports.gz" ]; then
-          echo "Missing airports.gz file"
-          echo "This file is required for the package to work."
-          echo "Please ensure airports/data/airports.gz exists before publishing."
+        VERSION=$(python -c "import airports; print(airports.__version__)")
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        STATUS=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "https://pypi.org/pypi/airports-py/$VERSION/json")
+        case "$STATUS" in
+          200)
+            echo "is-new=false" >> "$GITHUB_OUTPUT"
+            echo "Version $VERSION is already on PyPI; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            exit 0 ;;
+          404) echo "is-new=true" >> "$GITHUB_OUTPUT" ;;
+          *) echo "::error::PyPI answered with status $STATUS"; exit 1 ;;
+        esac
+        # The version needs release notes, and its tag must not point to another commit.
+        python scripts/changelog_section.py "$VERSION" > /dev/null
+        TAGGED=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
+        if [ -n "$TAGGED" ] && [ "$TAGGED" != "$GITHUB_SHA" ]; then
+          echo "::error::Tag v$VERSION already exists on commit $TAGGED"
           exit 1
-        else
-          echo "Found airports.gz file"
-          python scripts/generate_airports_gz.py --verify-only
         fi
 
     - name: Build package
@@ -96,6 +125,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -118,9 +148,10 @@ jobs:
 
   publish-to-pypi:
     name: Publish to PyPI
-    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/release')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release' && needs.build.outputs.is-new == 'true'
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -137,3 +168,24 @@ jobs:
 
     - name: Publish package to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: Tag and create GitHub release
+    needs: [build, publish-to-pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Create release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.build.outputs.version }}
+      run: |
+        python3 scripts/changelog_section.py "$VERSION" > "$RUNNER_TEMP/notes.md"
+        gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

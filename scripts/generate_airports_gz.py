@@ -24,7 +24,7 @@ def _resolve_safe_path(user_path: str) -> Path:
     except ValueError:
         raise ValueError(
             f"Path '{user_path}' resolves outside the project directory: {resolved}"
-        )
+        ) from None
     return resolved
 
 
@@ -83,7 +83,7 @@ def compress_airport_data(source_file: str, output_file: str, compression_level:
         compressed_size = safe_output.stat().st_size
         compression_ratio = (1 - compressed_size / original_size) * 100
         
-        print(f"Compression complete!")
+        print("Compression complete!")
         print(f"Original size: {original_size:,} bytes ({original_size / 1024 / 1024:.2f} MB)")
         print(f"Compressed size: {compressed_size:,} bytes ({compressed_size / 1024:.2f} KB)")
         print(f"Compression ratio: {compression_ratio:.1f}%")

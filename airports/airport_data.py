@@ -1,20 +1,21 @@
 import gzip
 import json
-import os
 import math
+import os
 import re
+import threading
 import unicodedata
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone as _utc_timezone
-from typing import List, Dict, Any, Optional, Union
-from collections import defaultdict
-
-try:
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-except ImportError:  # pragma: no cover - Python < 3.9
-    ZoneInfo = None
-    ZoneInfoNotFoundError = Exception
+from itertools import islice
+from types import MappingProxyType
+from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ._tz_data import TZ_BACKWARD_LINKS, TZ_RENAMES
+from .errors import AirportDataError, AirportNotFoundError, ValidationError
 
 # Retired spellings by current name, e.g. 'Europe/Kyiv' -> ['Europe/Kiev'].
 _TZ_RETIRED_NAMES: Dict[str, List[str]] = {}
@@ -26,10 +27,11 @@ def _tz_key(name: str) -> str:
     """One key per location, so 'Europe/Kiev' and 'Europe/Kyiv' index together."""
     return TZ_RENAMES.get(name, name)
 
+
 # Load the gzipped JSON data from the data directory
 data_file_path = os.path.join(os.path.dirname(__file__), 'data', 'airports.gz')
 with gzip.open(data_file_path, 'rt', encoding='utf-8') as f:
-    airports = json.load(f)
+    airports: List[Dict[str, Any]] = json.load(f)
 
 # Build O(1) lookup indexes at load time for fast code-based lookups
 _iata_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -38,6 +40,7 @@ _country_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
 _continent_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
 _city_code_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
 _timezone_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+_type_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
 
 # Name index maps lowercase name -> list of airports (handles duplicate names)
 airport_name_index: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -67,10 +70,26 @@ for _airport in airports:
     if _tz:
         _timezone_index[_tz_key(_tz)].append(_airport)
 
+    _type = _airport.get("type", "")
+    if _type:
+        _type_index[_type].append(_airport)
+
     _name = _airport.get("airport", "").lower()
     if _name:
         airport_name_index[_name].append(_airport)
 
+# (latitude, longitude, position in `airports`), sorted by latitude for radius and nearest queries
+_geo_by_latitude: List[Tuple[float, float, int]] = sorted(
+    (_airport["latitude"], _airport["longitude"], _i)
+    for _i, _airport in enumerate(airports)
+    if _airport.get("latitude") is not None and _airport.get("longitude") is not None
+)
+_latitudes: List[float] = [_entry[0] for _entry in _geo_by_latitude]
+
+
+def _copies(found: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Copies of dataset records, so callers cannot change the dataset through a result."""
+    return [airport.copy() for airport in found]
 
 
 # Compile regex patterns once at module level for better performance
@@ -110,16 +129,16 @@ def _validate_input(data: str, pattern: re.Pattern, error_message: str) -> str:
         Normalized (uppercase) data
     
     Raises:
-        ValueError: If the data does not match the pattern
+        ValidationError: If the data does not match the pattern
     """
     if not isinstance(data, str):
-        raise ValueError("Input must be a string")
+        raise ValidationError("Input must be a string")
     
     # Trim and uppercase for consistent validation and lookup
     normalized_data = data.strip().upper()
     
     if not pattern.match(normalized_data):
-        raise ValueError(error_message)
+        raise ValidationError(error_message)
     
     return normalized_data
 
@@ -162,14 +181,14 @@ def get_airport_by_iata(iata_code: str) -> List[Dict[str, Any]]:
         A list of matching airport objects. Returns an empty list if no data is found.
     
     Raises:
-        ValueError: If the IATA code format is invalid
+        ValidationError: If the IATA code format is invalid
     """
     normalized_code = _validate_input(
         iata_code, 
         IATA_PATTERN, 
         "Invalid IATA format. Please provide a 3-letter code, e.g., 'AAA'."
     )
-    return list(_iata_index.get(normalized_code, []))
+    return _copies(_iata_index.get(normalized_code, []))
 
 def get_airport_by_icao(icao_code: str) -> List[Dict[str, Any]]:
     """
@@ -182,14 +201,14 @@ def get_airport_by_icao(icao_code: str) -> List[Dict[str, Any]]:
         A list of matching airport objects. Returns an empty list if no data is found.
     
     Raises:
-        ValueError: If the ICAO code format is invalid
+        ValidationError: If the ICAO code format is invalid
     """
     normalized_code = _validate_input(
         icao_code, 
         ICAO_PATTERN, 
         "Invalid ICAO format. Please provide a 4-character code, e.g., 'NTGA'."
     )
-    return list(_icao_index.get(normalized_code, []))
+    return _copies(_icao_index.get(normalized_code, []))
 
 def get_airport_by_city_code(city_code: str) -> List[Dict[str, Any]]:
     """
@@ -202,14 +221,14 @@ def get_airport_by_city_code(city_code: str) -> List[Dict[str, Any]]:
         A list of matching airport objects. Returns an empty list if no data is found.
     
     Raises:
-        ValueError: If the city code format is invalid
+        ValidationError: If the city code format is invalid
     """
     normalized_code = _validate_input(
         city_code, 
         CITY_CODE_PATTERN, 
         "Invalid City Code format. Please provide an alphanumeric code, e.g., 'NYC'."
     )
-    return list(_city_code_index.get(normalized_code, []))
+    return _copies(_city_code_index.get(normalized_code, []))
 
 def get_airport_by_country_code(country_code: str) -> List[Dict[str, Any]]:
     """
@@ -222,14 +241,14 @@ def get_airport_by_country_code(country_code: str) -> List[Dict[str, Any]]:
         A list of matching airport objects. Returns an empty list if no data is found.
     
     Raises:
-        ValueError: If the country code format is invalid
+        ValidationError: If the country code format is invalid
     """
     normalized_code = _validate_input(
         country_code, 
         COUNTRY_CODE_PATTERN, 
         "Invalid Country Code format. Please provide a 2-letter code, e.g., 'US'."
     )
-    return list(_country_index.get(normalized_code, []))
+    return _copies(_country_index.get(normalized_code, []))
 
 def get_airport_by_continent(continent_code: str) -> List[Dict[str, Any]]:
     """
@@ -242,14 +261,14 @@ def get_airport_by_continent(continent_code: str) -> List[Dict[str, Any]]:
         A list of matching airport objects. Returns an empty list if no data is found.
     
     Raises:
-        ValueError: If the continent code format is invalid
+        ValidationError: If the continent code format is invalid
     """
     normalized_code = _validate_input(
         continent_code, 
         CONTINENT_CODE_PATTERN, 
         "Invalid Continent Code format. Please provide a 2-letter code, e.g., 'AS'."
     )
-    return list(_continent_index.get(normalized_code, []))
+    return _copies(_continent_index.get(normalized_code, []))
 
 def search_by_name(query: str, max_results: int = 100) -> List[Dict[str, Any]]:
     """
@@ -265,16 +284,16 @@ def search_by_name(query: str, max_results: int = 100) -> List[Dict[str, Any]]:
         A list of matching airport objects
     
     Raises:
-        ValueError: If the query is longer than 100 characters or has fewer
-            than 2 letters or digits
+        ValidationError: If the query is longer than 100 characters or has fewer
+            than 2 Latin letters or digits
     """
     if not isinstance(query, str):
-        raise ValueError("Search query must be a string.")
+        raise ValidationError("Search query must be a string.")
     if len(query) > 100:
-        raise ValueError("Search query must not exceed 100 characters.")
+        raise ValidationError("Search query must not exceed 100 characters.")
     normalized_query = normalize_text(query)
     if len(normalized_query) < 2:
-        raise ValueError("Search query must contain at least 2 letters or digits.")
+        raise ValidationError("Search query must contain at least 2 Latin letters or digits.")
 
     keys = _search_keys()
     exact = []
@@ -287,14 +306,25 @@ def search_by_name(query: str, max_results: int = 100) -> List[Dict[str, Any]]:
             partial.append(airports[i])
         if len(exact) >= max_results:
             break
-    return (exact + partial)[:max_results]
+    return _copies((exact + partial)[:max_results])
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int too large for a float
+        return False
+
+def _check_coordinates(lat: Any, lon: Any) -> None:
+    if not _is_number(lat) or not -90 <= lat <= 90:
+        raise ValidationError("Invalid latitude. Must be a finite number between -90 and 90.")
+    if not _is_number(lon) or not -180 <= lon <= 180:
+        raise ValidationError("Invalid longitude. Must be a finite number between -180 and 180.")
 
 def _check_limit(limit: Optional[int]) -> None:
     if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
-        raise ValueError("Invalid limit. Must be a positive integer.")
+        raise ValidationError("Invalid limit. Must be a positive integer.")
 
 def find_nearby_airports(lat: float, lon: float, radius_km: float = 100,
                          limit: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -312,34 +342,37 @@ def find_nearby_airports(lat: float, lon: float, radius_km: float = 100,
         ``distance`` field in kilometers
     
     Raises:
-        ValueError: If a coordinate, the radius or the limit is invalid
+        ValidationError: If a coordinate, the radius or the limit is invalid
     """
-    if not _is_number(lat) or not -90 <= lat <= 90:
-        raise ValueError("Invalid latitude. Must be a finite number between -90 and 90.")
-    if not _is_number(lon) or not -180 <= lon <= 180:
-        raise ValueError("Invalid longitude. Must be a finite number between -180 and 180.")
+    _check_coordinates(lat, lon)
     if not _is_number(radius_km) or radius_km <= 0:
-        raise ValueError("Invalid radius. Must be a positive finite number in kilometers.")
+        raise ValidationError("Invalid radius. Must be a positive finite number in kilometers.")
     _check_limit(limit)
 
-    results = []
-    for airport in airports:
-        airport_lat = airport.get("latitude")
-        airport_lon = airport.get("longitude")
-        if airport_lat is None or airport_lon is None:
+    # A degree of latitude is 111.19 km here, so 111 makes the band slightly too wide.
+    lat_delta = radius_km / 111
+    # Longitude half-width of the search circle. A circle that contains a pole covers
+    # every longitude, so there is nothing to skip.
+    lon_delta = 360.0
+    if lat_delta < 90:
+        sin_delta, cos_lat = math.sin(_to_rad(lat_delta)), math.cos(_to_rad(lat))
+        if sin_delta < cos_lat:
+            lon_delta = math.degrees(math.asin(sin_delta / cos_lat))
+
+    matches = []
+    for k in range(bisect_left(_latitudes, lat - lat_delta), len(_geo_by_latitude)):
+        airport_lat, airport_lon, i = _geo_by_latitude[k]
+        if airport_lat > lat + lat_delta:
+            break
+        # Wrapped difference, so the box spans the antimeridian.
+        if abs((airport_lon - lon + 540) % 360 - 180) > lon_delta:
             continue
-        
-        try:
-            distance = _haversine_distance(lat, lon, float(airport_lat), float(airport_lon))
-        except (ValueError, TypeError):
-            continue
+        distance = _haversine_distance(lat, lon, airport_lat, airport_lon)
         if distance <= radius_km:
-            result = airport.copy()
-            result['distance'] = distance
-            results.append(result)
-    
-    results.sort(key=lambda r: r['distance'])
-    return results[:limit] if limit is not None else results
+            matches.append((distance, i))
+
+    matches.sort()
+    return [{**airports[i], 'distance': distance} for distance, i in matches[:limit]]
 
 def get_airports_by_type(airport_type: str, limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """
@@ -353,31 +386,18 @@ def get_airports_by_type(airport_type: str, limit: Optional[int] = None) -> List
         A list of matching airport objects
     
     Raises:
-        ValueError: If the type is not a non-empty string
+        ValidationError: If the type is not a non-empty string
     """
     if not isinstance(airport_type, str) or len(airport_type) == 0:
-        raise ValueError("Invalid type provided.")
+        raise ValidationError("Invalid type provided.")
     _check_limit(limit)
     
     lower_case_type = airport_type.lower()
-    results = []
-    
-    for airport in airports:
-        if not airport.get("type"):
-            continue
-        
-        airport_type_lower = airport["type"].lower()
-        
-        # Exact match first
-        if airport_type_lower == lower_case_type:
-            results.append(airport)
-        # Allow partial matching for convenience (e.g., 'airport' matches 'large_airport')
-        elif lower_case_type == 'airport' and 'airport' in airport_type_lower:
-            results.append(airport)
-        if limit is not None and len(results) >= limit:
-            break
-    
-    return results
+    if lower_case_type == 'airport':
+        # Convenience: 'airport' matches 'large_airport', 'medium_airport' and 'small_airport'
+        found = (a for a in airports if 'airport' in (a.get('type') or ''))
+        return _copies(islice(found, limit))
+    return _copies(_type_index.get(lower_case_type, [])[:limit])
 
 def calculate_distance(code1: str, code2: str) -> Optional[float]:
     """
@@ -422,72 +442,111 @@ def get_autocomplete_suggestions(query: str, limit: int = 10) -> List[Dict[str, 
         return []
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         return []
-    return [airports[i] for i, _, _ in _ranked_search(query, limit=limit, fuzzy=False)]
+    return [airports[i].copy() for i, _, _ in _ranked_search(query, limit=limit, fuzzy=False)]
 
+_FILTER_KEYS = (
+    'iata', 'icao', 'faa_code', 'time', 'utc', 'country_code', 'continent', 'airport', 'city',
+    'city_code', 'latitude', 'longitude', 'elevation_ft', 'type', 'scheduled_service', 'wikipedia',
+    'website', 'runway_length', 'flightradar24_url', 'radarbox_url', 'flightaware_url',
+    'has_scheduled_service', 'min_runway_ft',
+)
+_NUMBER_FILTER_KEYS = frozenset(['utc', 'latitude', 'longitude', 'min_runway_ft'])
+_NULLABLE_NUMBER_FILTER_KEYS = frozenset(['elevation_ft', 'runway_length'])
 _UPPERCASE_FILTER_KEYS = frozenset(['country_code', 'continent', 'iata', 'icao', 'city_code', 'faa_code'])
+_FILTER_INDEXES: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
+    'iata': _iata_index, 'icao': _icao_index, 'city_code': _city_code_index, 'time': _timezone_index,
+    'country_code': _country_index, 'type': _type_index, 'continent': _continent_index,
+}
 
-def find_airports(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+
+def _normalize_filter(key: Any, value: Any) -> Any:
+    """Checks one filter and returns its value the way the dataset stores it."""
+    if key not in _FILTER_KEYS:
+        raise ValidationError(f"Unrecognized filter key: {key!r}. Allowed keys: {', '.join(_FILTER_KEYS)}")
+    if key == 'scheduled_service':
+        if isinstance(value, bool):
+            return value
+        text = value.strip().lower() if isinstance(value, str) else ''
+        if text in ('true', 'yes'):
+            return True
+        if text in ('false', 'no'):
+            return False
+        raise ValidationError(
+            "Invalid value for filter 'scheduled_service'. Expected a boolean or \"TRUE\"/\"FALSE\".")
+    if key == 'has_scheduled_service':
+        if not isinstance(value, bool):
+            raise ValidationError("Invalid value for filter 'has_scheduled_service'. Expected a boolean.")
+        return value
+    if key in _NUMBER_FILTER_KEYS:
+        if not _is_number(value):
+            raise ValidationError(f"Invalid value for filter '{key}'. Expected a finite number.")
+        return value
+    if key in _NULLABLE_NUMBER_FILTER_KEYS:
+        if value is not None and not _is_number(value):
+            raise ValidationError(f"Invalid value for filter '{key}'. Expected a finite number or None.")
+        return value
+    if not isinstance(value, str):
+        raise ValidationError(f"Invalid value for filter '{key}'. Expected a string.")
+    if key in _UPPERCASE_FILTER_KEYS:
+        return value.strip().upper()
+    if key == 'type':
+        return value.strip().lower()
+    if key == 'time':
+        return _tz_key(value.strip())
+    return value
+
+
+def _matches_filter(airport: Dict[str, Any], key: str, value: Any) -> bool:
+    if key in ('scheduled_service', 'has_scheduled_service'):
+        return _has_scheduled_service(airport) == value
+    if key == 'min_runway_ft':
+        return (airport.get('runway_length') or 0) >= value
+    if key == 'time':
+        return _tz_key(airport.get('time') or '') == value
+    return airport.get(key) == value
+
+
+def _find_airports(filters: Any) -> List[Dict[str, Any]]:
+    """The dataset's own records (not copies) that match the filters, in dataset order."""
+    if not isinstance(filters, Mapping):
+        raise ValidationError("Invalid filters. Provide a dictionary of filter criteria.")
+    normalized = {key: _normalize_filter(key, value) for key, value in filters.items()}
+
+    # Start from the shortest indexed list, then check the remaining filters. Empty
+    # values are not in the indexes: {'iata': ''} finds the airports without a code.
+    candidates = airports
+    indexed_key = None
+    for key, index in _FILTER_INDEXES.items():
+        if normalized.get(key):
+            found = index.get(normalized[key], [])
+            if indexed_key is None or len(found) < len(candidates):
+                candidates, indexed_key = found, key
+    remaining = [(key, value) for key, value in normalized.items() if key != indexed_key]
+    return [a for a in candidates if all(_matches_filter(a, key, value) for key, value in remaining)]
+
+
+def find_airports(filters: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """
     Finds airports that match multiple criteria.
     
     Code filters (``iata``, ``icao``, ``faa_code``, ``city_code``,
     ``country_code``, ``continent``) are trimmed and case-insensitive.
-    ``city`` matches the stored city name exactly.
+    ``time`` also accepts retired spellings ('Europe/Kiev'). ``city`` matches the
+    stored city name exactly. ``has_scheduled_service`` takes a boolean and
+    ``scheduled_service`` a boolean or "TRUE"/"FALSE"; ``min_runway_ft`` is the
+    minimum runway length in feet. Every other key is an airport field.
     
     Args:
         filters: A dictionary of filters to apply
     
     Returns:
         A list of matching airports
+    
+    Raises:
+        ValidationError: If ``filters`` is not a dictionary, a key is unknown or a
+            value has the wrong type
     """
-    normalized_filters = {}
-    for key, value in filters.items():
-        if isinstance(value, str):
-            if key in _UPPERCASE_FILTER_KEYS:
-                value = value.strip().upper()
-            elif key == 'type':
-                value = value.strip().lower()
-        normalized_filters[key] = value
-
-    results = []
-    
-    for airport in airports:
-        match = True
-        for key, filter_value in normalized_filters.items():
-            if key == 'has_scheduled_service':
-                # Check if the airport's scheduled_service matches the filter
-                scheduled_service = airport.get('scheduled_service')
-                
-                # Convert string "yes"/"no" to boolean if needed
-                if isinstance(scheduled_service, str):
-                    actual_value = scheduled_service.upper() == 'TRUE'
-                else:
-                    actual_value = bool(scheduled_service)
-                
-                if actual_value != filter_value:
-                    match = False
-                    break
-            
-            elif key == 'min_runway_ft':
-                try:
-                    runway_length = int(airport.get('runway_length', 0))
-                    if runway_length < filter_value:
-                        match = False
-                        break
-                except (ValueError, TypeError):
-                    match = False
-                    break
-            
-            else:
-                # For other filters, do exact match
-                if airport.get(key) != filter_value:
-                    match = False
-                    break
-        
-        if match:
-            results.append(airport)
-    
-    return results
+    return _copies(_find_airports(filters))
 
 def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
     """
@@ -501,12 +560,12 @@ def get_airports_by_timezone(timezone: str) -> List[Dict[str, Any]]:
         A list of matching airports
     
     Raises:
-        ValueError: If timezone is empty
+        ValidationError: If timezone is not a non-empty string
     """
-    if not timezone:
-        raise ValueError("Timezone cannot be empty.")
+    if not isinstance(timezone, str) or not timezone.strip():
+        raise ValidationError("Timezone cannot be empty.")
     
-    return list(_timezone_index.get(_tz_key(timezone.strip()), []))
+    return _copies(_timezone_index.get(_tz_key(timezone.strip()), []))
 
 def get_airport_links(code: str) -> Optional[Dict[str, Optional[str]]]:
     """
@@ -530,6 +589,25 @@ def get_airport_links(code: str) -> Optional[Dict[str, Optional[str]]]:
         'flightaware': airport.get('flightaware_url'),
     }
 
+def _round_half_up(value: float) -> int:
+    """Rounds .5 up like JavaScript's Math.round, so results match airport-data-js."""
+    return math.floor(value + 0.5)
+
+def _average(values: List[float]) -> int:
+    return _round_half_up(sum(values) / len(values)) if values else 0
+
+def _airport_stats(found: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Statistics shared by the country and continent functions."""
+    return {
+        'total': len(found),
+        # A Counter is a dict that gives 0 for types without airports.
+        'by_type': Counter(a.get('type') or 'unknown' for a in found),
+        'with_scheduled_service': sum(map(_has_scheduled_service, found)),
+        'average_runway_length': _average([a['runway_length'] for a in found if a.get('runway_length')]),
+        'average_elevation': _average([a['elevation_ft'] for a in found if a.get('elevation_ft') is not None]),
+        'timezones': list(dict.fromkeys(a['time'] for a in found if a.get('time'))),
+    }
+
 def get_airport_stats_by_country(country_code: str) -> Dict[str, Any]:
     """
     Gets comprehensive statistics about airports in a specific country.
@@ -538,74 +616,23 @@ def get_airport_stats_by_country(country_code: str) -> Dict[str, Any]:
         country_code: 2-letter country code
     
     Returns:
-        Dictionary containing statistics
+        Dictionary with ``total``, ``by_type`` (the types that occur; others count
+        as 0), ``with_scheduled_service``, ``average_runway_length`` and
+        ``average_elevation`` (whole feet) and ``timezones``
+    
+    Raises:
+        ValidationError: If the country code format is invalid
+        AirportNotFoundError: If the country has no airports
     """
-    airports_list = get_airport_by_country_code(country_code)
-    
-    stats = {
-        'total': len(airports_list),
-        'by_type': {
-            'large_airport': 0,
-            'medium_airport': 0,
-            'small_airport': 0,
-            'heliport': 0,
-            'seaplane_base': 0,
-            'closed': 0,
-            'balloonport': 0
-        },
-        'with_scheduled_service': 0,
-        'average_runway_length': 0,
-        'average_elevation': 0,
-        'timezones': set()
-    }
-    
-    total_runway_length = 0
-    runway_count = 0
-    total_elevation = 0
-    elevation_count = 0
-    
-    for airport in airports_list:
-        # Type stats
-        atype = airport.get('type')
-        if atype in stats['by_type']:
-            stats['by_type'][atype] += 1
-            
-        # Scheduled service
-        scheduled = airport.get('scheduled_service')
-        if scheduled == 'TRUE' or scheduled is True:
-            stats['with_scheduled_service'] += 1
-            
-        # Runway length
-        try:
-            rl = airport.get('runway_length')
-            if rl:
-                total_runway_length += float(rl)
-                runway_count += 1
-        except (ValueError, TypeError):
-            pass
-            
-        # Elevation
-        try:
-            el = airport.get('elevation_ft')
-            if el is not None:
-                total_elevation += float(el)
-                elevation_count += 1
-        except (ValueError, TypeError):
-            pass
-            
-        # Timezone
-        tz = airport.get('time')
-        if tz:
-            stats['timezones'].add(tz)
-            
-    if runway_count > 0:
-        stats['average_runway_length'] = total_runway_length / runway_count
-        
-    if elevation_count > 0:
-        stats['average_elevation'] = total_elevation / elevation_count
-        
-    stats['timezones'] = list(stats['timezones'])
-    return stats
+    code = _validate_input(
+        country_code,
+        COUNTRY_CODE_PATTERN,
+        "Invalid Country Code format. Please provide a 2-letter code, e.g., 'US'."
+    )
+    found = _country_index.get(code)
+    if not found:
+        raise AirportNotFoundError(f"No airports found for Country Code: {code}", [code])
+    return _airport_stats(found)
 
 def get_airport_stats_by_continent(continent_code: str) -> Dict[str, Any]:
     """
@@ -615,79 +642,23 @@ def get_airport_stats_by_continent(continent_code: str) -> Dict[str, Any]:
         continent_code: 2-letter continent code
     
     Returns:
-        Dictionary containing statistics
+        The same dictionary as :func:`get_airport_stats_by_country`, plus
+        ``by_country`` (airports per country code)
+    
+    Raises:
+        ValidationError: If the continent code format is invalid
+        AirportNotFoundError: If the continent does not exist
     """
-    airports_list = get_airport_by_continent(continent_code)
-    
-    stats = {
-        'total': len(airports_list),
-        'by_country': {},
-        'by_type': {
-            'large_airport': 0,
-            'medium_airport': 0,
-            'small_airport': 0,
-            'heliport': 0,
-            'seaplane_base': 0,
-            'closed': 0,
-            'balloonport': 0
-        },
-        'with_scheduled_service': 0,
-        'average_runway_length': 0,
-        'average_elevation': 0,
-        'timezones': set()
-    }
-    
-    total_runway_length = 0
-    runway_count = 0
-    total_elevation = 0
-    elevation_count = 0
-    
-    for airport in airports_list:
-        # Country stats
-        cc = airport.get('country_code')
-        if cc:
-            stats['by_country'][cc] = stats['by_country'].get(cc, 0) + 1
-            
-        # Type stats
-        atype = airport.get('type')
-        if atype in stats['by_type']:
-            stats['by_type'][atype] += 1
-            
-        # Scheduled service
-        scheduled = airport.get('scheduled_service')
-        if scheduled == 'TRUE' or scheduled is True:
-            stats['with_scheduled_service'] += 1
-            
-        # Runway length
-        try:
-            rl = airport.get('runway_length')
-            if rl:
-                total_runway_length += float(rl)
-                runway_count += 1
-        except (ValueError, TypeError):
-            pass
-            
-        # Elevation
-        try:
-            el = airport.get('elevation_ft')
-            if el is not None:
-                total_elevation += float(el)
-                elevation_count += 1
-        except (ValueError, TypeError):
-            pass
-            
-        # Timezone
-        tz = airport.get('time')
-        if tz:
-            stats['timezones'].add(tz)
-            
-    if runway_count > 0:
-        stats['average_runway_length'] = total_runway_length / runway_count
-        
-    if elevation_count > 0:
-        stats['average_elevation'] = total_elevation / elevation_count
-        
-    stats['timezones'] = list(stats['timezones'])
+    code = _validate_input(
+        continent_code,
+        CONTINENT_CODE_PATTERN,
+        "Invalid Continent Code format. Please provide a 2-letter code, e.g., 'AS'."
+    )
+    found = _continent_index.get(code)
+    if not found:
+        raise AirportNotFoundError(f"No airports found for Continent Code: {code}", [code])
+    stats = _airport_stats(found)
+    stats['by_country'] = dict(Counter(a.get('country_code') or 'unknown' for a in found))
     return stats
 
 def get_largest_airports_by_continent(continent_code: str, limit: int = 10, sort_by: str = 'runway') -> List[Dict[str, Any]]:
@@ -696,141 +667,156 @@ def get_largest_airports_by_continent(continent_code: str, limit: int = 10, sort
     
     Args:
         continent_code: 2-letter continent code
-        limit: Max number of results (default 10)
+        limit: Max number of results, 1-1000 (default 10)
         sort_by: 'runway' or 'elevation' (default 'runway')
     
     Returns:
         List of airport objects
-    """
-    airports_list = get_airport_by_continent(continent_code)
     
-    def get_sort_key(airport):
-        try:
-            if sort_by == 'elevation':
-                val = airport.get('elevation_ft')
-                return float(val) if val is not None else -1
-            else: # runway
-                val = airport.get('runway_length')
-                return float(val) if val else -1
-        except (ValueError, TypeError):
-            return -1
-            
-    sorted_airports = sorted(airports_list, key=get_sort_key, reverse=True)
-    return sorted_airports[:limit]
+    Raises:
+        ValidationError: If the continent code format, limit or sort_by is invalid
+    """
+    code = _validate_input(
+        continent_code,
+        CONTINENT_CODE_PATTERN,
+        "Invalid Continent Code format. Please provide a 2-letter code, e.g., 'AS'."
+    )
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
+        raise ValidationError("Invalid limit. Must be an integer between 1 and 1000.")
+    if sort_by not in ('runway', 'elevation'):
+        raise ValidationError("Invalid sort_by value. Must be 'runway' or 'elevation'.")
 
-def get_multiple_airports(codes: List[str]) -> List[Optional[Dict[str, Any]]]:
+    field = 'elevation_ft' if sort_by == 'elevation' else 'runway_length'
+    ranked = sorted(_continent_index.get(code, []), key=lambda a: a.get(field) or 0, reverse=True)
+    return _copies(ranked[:limit])
+
+def _code_list(codes: Any, maximum: int, type_error: str, size_error: str) -> List[Any]:
+    """The codes as a list; a string is not a list of codes."""
+    if isinstance(codes, (str, bytes, Mapping)) or not isinstance(codes, Iterable):
+        raise ValidationError(type_error)
+    result = list(islice(codes, maximum + 1))
+    if len(result) > maximum:
+        raise ValidationError(size_error)
+    return result
+
+def get_multiple_airports(codes: Iterable[str]) -> List[Optional[Dict[str, Any]]]:
     """
     Fetches multiple airports by their IATA or ICAO codes.
     
     Args:
-        codes: List of IATA or ICAO codes
+        codes: List of IATA or ICAO codes (at most 500)
     
     Returns:
         List of airport objects (None for codes not found)
+    
+    Raises:
+        ValidationError: If ``codes`` is not a list or has more than 500 entries
     """
-    return [_get_airport_by_code(code) for code in codes]
+    code_list = _code_list(codes, 500, "Codes must be a list of IATA or ICAO codes.",
+                           "Too many codes requested. Maximum allowed is 500.")
+    found = [_get_airport_by_code(code) for code in code_list]
+    return [airport.copy() if airport else None for airport in found]
 
-def calculate_distance_matrix(codes: List[str]) -> Dict[str, Any]:
+def calculate_distance_matrix(codes: Iterable[str]) -> Dict[str, Any]:
     """
     Calculates distances between all pairs of airports in a list.
-    Pre-resolves all airports once to avoid redundant lookups in the inner loop.
     
     Args:
-        codes: List of IATA or ICAO codes
+        codes: List of 2 to 100 IATA or ICAO codes
     
     Returns:
-        Dictionary with airport info and distance matrix
+        Dictionary with airport info and the distance matrix in whole kilometers
+    
+    Raises:
+        ValidationError: If ``codes`` is not a list of 2 to 100 entries
+        AirportNotFoundError: If any code is unknown; ``codes`` on the error lists them
     """
-    # Pre-resolve all airports once (O(k) lookups instead of O(k^2))
-    resolved = {}
-    airport_objs = []
-    clean_codes = []
-    
-    for code in codes:
-        ap = _get_airport_by_code(code)
-        if ap:
-            resolved[code] = ap
-            airport_objs.append({
-                'code': code,
-                'name': ap.get('airport'),
-                'iata': ap.get('iata'),
-                'icao': ap.get('icao')
-            })
-            clean_codes.append(code)
-    
-    # Compute distances using pre-resolved airports directly
-    distances = {}
-    for code1 in clean_codes:
-        distances[code1] = {}
-        ap1 = resolved[code1]
-        try:
-            lat1 = float(ap1["latitude"])
-            lon1 = float(ap1["longitude"])
-        except (ValueError, TypeError, KeyError):
-            for code2 in clean_codes:
-                distances[code1][code2] = 0 if code1 == code2 else -1
-            continue
-        
-        for code2 in clean_codes:
-            if code1 == code2:
-                distances[code1][code2] = 0
-            elif code2 in distances and code1 in distances[code2]:
-                # Reuse already-computed symmetric distance
-                distances[code1][code2] = distances[code2][code1]
-            else:
-                ap2 = resolved[code2]
-                try:
-                    dist = _haversine_distance(
-                        lat1, lon1,
-                        float(ap2["latitude"]), float(ap2["longitude"])
-                    )
-                    distances[code1][code2] = dist
-                except (ValueError, TypeError, KeyError):
-                    distances[code1][code2] = -1
-                
+    type_error = "Codes must be a list with at least 2 airport codes."
+    code_list = _code_list(codes, 100, type_error,
+                           "Too many codes for distance matrix. Maximum allowed is 100.")
+    if len(code_list) < 2:
+        raise ValidationError(type_error)
+
+    resolved = []
+    unknown = []
+    for code in code_list:
+        airport = _get_airport_by_code(code)
+        if airport is None:
+            unknown.append(code)
+        else:
+            resolved.append((code, airport))
+    if unknown:
+        raise AirportNotFoundError(
+            f"Invalid or not found airport codes: {', '.join(map(str, unknown))}", unknown)
+
+    distances: Dict[str, Dict[str, int]] = {code: {code: 0} for code in code_list}
+    for i, (code1, airport1) in enumerate(resolved):
+        for code2, airport2 in resolved[i + 1:]:
+            distance = _round_half_up(_haversine_distance(
+                airport1['latitude'], airport1['longitude'],
+                airport2['latitude'], airport2['longitude']
+            ))
+            distances[code1][code2] = distances[code2][code1] = distance
+
     return {
-        'airports': airport_objs,
+        'airports': [
+            {'code': code, 'name': a.get('airport'), 'iata': a.get('iata'), 'icao': a.get('icao')}
+            for code, a in resolved
+        ],
         'distances': distances
     }
 
-def find_nearest_airport(lat: float, lon: float, filters: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def _nearest(lat: float, lon: float) -> Tuple[float, int]:
+    """(distance, position in `airports`) of the nearest airport.
+
+    Walks the latitude-sorted index outwards from ``lat`` and stops once the
+    latitude difference alone is farther than the best match so far.
+    """
+    best = (math.inf, -1)
+    above = bisect_left(_latitudes, lat)
+    below = above - 1
+    while below >= 0 or above < len(_latitudes):
+        below_delta = lat - _latitudes[below] if below >= 0 else math.inf
+        above_delta = _latitudes[above] - lat if above < len(_latitudes) else math.inf
+        if _to_rad(min(below_delta, above_delta)) * _EARTH_RADIUS_KM > best[0] + 1e-6:
+            break
+        if below_delta <= above_delta:
+            entry = _geo_by_latitude[below]
+            below -= 1
+        else:
+            entry = _geo_by_latitude[above]
+            above += 1
+        best = min(best, (_haversine_distance(lat, lon, entry[0], entry[1]), entry[2]))
+    return best
+
+def find_nearest_airport(lat: float, lon: float, filters: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     Finds the single nearest airport to given coordinates, optionally with filters.
     
     Args:
-        lat: Latitude
-        lon: Longitude
-        filters: Optional dictionary of filters
+        lat: Latitude (-90 to 90)
+        lon: Longitude (-180 to 180)
+        filters: Optional dictionary of filters (see :func:`find_airports`)
     
     Returns:
-        Nearest airport object with 'distance' field, or None
-    """
-    nearest = None
-    min_dist = float('inf')
+        Nearest airport object with 'distance' field, or None if no airport
+        matches the filters
     
-    # Filter candidates first if needed
-    candidates = airports
-    if filters:
-        candidates = find_airports(filters)
-        
-    for airport in candidates:
-        airport_lat = airport.get("latitude")
-        airport_lon = airport.get("longitude")
-        if airport_lat is None or airport_lon is None:
-            continue
-            
-        try:
-            dist = _haversine_distance(lat, lon, float(airport_lat), float(airport_lon))
-            
-            if dist < min_dist:
-                min_dist = dist
-                nearest = airport.copy()  # Return copy to avoid modifying original
-                nearest['distance'] = round(dist, 2)
-                
-        except (ValueError, TypeError):
-            continue
-            
-    return nearest
+    Raises:
+        ValidationError: If a coordinate or the filters are invalid
+    """
+    _check_coordinates(lat, lon)
+    candidates = _find_airports(filters) if filters is not None else airports
+    if len(candidates) == len(airports):
+        distance, i = _nearest(lat, lon)
+        nearest = airports[i]
+    elif candidates:
+        distance, nearest = min(
+            ((_haversine_distance(lat, lon, a['latitude'], a['longitude']), a) for a in candidates),
+            key=lambda found: found[0])
+    else:
+        return None
+    return {**nearest, 'distance': round(distance, 2)}
 
 def validate_iata_code(code: str) -> bool:
     """
@@ -860,19 +846,24 @@ def validate_icao_code(code: str) -> bool:
         return False
     return _get_airport_by_code(code) is not None
 
-def get_airport_count(filters: Optional[Dict[str, Any]] = None) -> int:
+_NO_FILTERS: Mapping[str, Any] = MappingProxyType({})
+
+
+def get_airport_count(filters: Mapping[str, Any] = _NO_FILTERS) -> int:
     """
     Gets the count of airports matching the given filters.
     
     Args:
-        filters: Optional dictionary of filters to apply
+        filters: Dictionary of filters to apply (see :func:`find_airports`).
+            Leave it out for the total.
         
     Returns:
         Total count of matching airports
+    
+    Raises:
+        ValidationError: If the filters are invalid
     """
-    if not filters:
-        return len(airports)
-    return len(find_airports(filters))
+    return len(_find_airports(filters))
 
 def is_airport_operational(code: str) -> bool:
     """
@@ -883,13 +874,14 @@ def is_airport_operational(code: str) -> bool:
         
     Returns:
         True if the airport has scheduled service, False otherwise
+    
+    Raises:
+        AirportNotFoundError: If no airport has this code
     """
-    ap = _get_airport_by_code(code)
-    if not ap:
-        return False
-        
-    scheduled = ap.get('scheduled_service')
-    return scheduled == 'TRUE' or scheduled is True
+    airport = _get_airport_by_code(code)
+    if airport is None:
+        raise AirportNotFoundError(f"Airport not found for code: {code}", [code])
+    return _has_scheduled_service(airport)
 
 # ============================================================================
 # Ranked search and city lookups
@@ -932,12 +924,12 @@ def _has_scheduled_service(airport: Dict[str, Any]) -> bool:
 def _importance_score(airport: Dict[str, Any]) -> float:
     """Tie-breaker for ranking: large scheduled airports first, then IATA codes, then runway length."""
     score = 15.0 if airport.get('iata') else 0.0
-    runway = airport.get('runway_length')
-    if _is_number(runway) and runway > 0:
+    runway = airport.get('runway_length') or 0
+    if runway > 0:
         score += min(runway, 16000) / 1000
     score += {
         'large_airport': 60, 'medium_airport': 30, 'small_airport': 10, 'closed': -100,
-    }.get(airport.get('type'), -10)
+    }.get(airport.get('type') or '', -10)
     if _has_scheduled_service(airport):
         score += 40
     return score
@@ -945,35 +937,51 @@ def _importance_score(airport: Dict[str, Any]) -> float:
 
 # Built on first use: (name, name_tokens, city, city_base) per airport, aligned with `airports`.
 _search_index: Optional[Dict[str, Any]] = None
+_search_index_lock = threading.Lock()
+
+
+def _build_search_index() -> Dict[str, Any]:
+    keys = []
+    importance = []
+    city_index: Dict[str, List[int]] = defaultdict(list)
+    city_code_index: Dict[str, List[int]] = defaultdict(list)
+    for i, airport in enumerate(airports):
+        name = normalize_text(airport.get('airport') or '')
+        city = airport.get('city') or ''
+        city_key = normalize_text(city)
+        base_key = normalize_text(_city_base(city))
+        keys.append((name, name.split(), city_key, base_key))
+        importance.append(_importance_score(airport))
+        if city:
+            for key in dict.fromkeys((city_key, base_key)):
+                if key:
+                    city_index[key].append(i)
+        if airport.get('city_code'):
+            city_code_index[airport['city_code']].append(i)
+    return {
+        'keys': keys,
+        'importance': importance,
+        'city': dict(city_index),
+        'city_code': dict(city_code_index),
+    }
 
 
 def _get_search_index() -> Dict[str, Any]:
     global _search_index
     if _search_index is None:
-        keys = []
-        importance = []
-        city_index: Dict[str, List[int]] = defaultdict(list)
-        city_code_index: Dict[str, List[int]] = defaultdict(list)
-        for i, airport in enumerate(airports):
-            name = normalize_text(airport.get('airport') or '')
-            city = airport.get('city') or ''
-            city_key = normalize_text(city)
-            base_key = normalize_text(_city_base(city))
-            keys.append((name, name.split(), city_key, base_key))
-            importance.append(_importance_score(airport))
-            if city:
-                for key in dict.fromkeys((city_key, base_key)):
-                    if key:
-                        city_index[key].append(i)
-            if airport.get('city_code'):
-                city_code_index[airport['city_code']].append(i)
-        _search_index = {
-            'keys': keys,
-            'importance': importance,
-            'city': dict(city_index),
-            'city_code': dict(city_code_index),
-        }
+        with _search_index_lock:
+            # Another thread may have built it while this one waited.
+            if _search_index is None:
+                _search_index = _build_search_index()
     return _search_index
+
+
+def preload() -> None:
+    """
+    Builds the search index now instead of on the first search or city lookup
+    (about 0.3 s). Call it at startup to keep the first request fast.
+    """
+    _get_search_index()
 
 
 def _search_keys() -> List[tuple]:
@@ -992,7 +1000,7 @@ CITY_ALIASES: Dict[str, List[str]] = {
     'delhi': ['DEL'], 'goa': ['GOI', 'GOX'], 'athens': ['ATH'], 'brussels': ['BRU'],
     'taipei': ['TPE'], 'nagoya': ['NGO'], 'macau': ['MFM'], 'macao': ['MFM'],
     'florence': ['FLR'], 'venice': ['VCE'], 'naples': ['NAP'], 'cologne': ['CGN'],
-    'saint petersburg': ['LED'], 'st petersburg': ['LED'], 'rio': ['RIO'],
+    'saint petersburg': ['LED'], 'st petersburg': ['LED'], 'rio': ['RIO'], 'izmir': ['IZM'],
     # Local names where the data uses the English name
     'roma': ['ROM'], 'milano': ['MIL'], 'moskva': ['MOW'], 'wien': ['VIE'],
     'praha': ['PRG'], 'lisboa': ['LIS'], 'geneve': ['GVA'], 'bruxelles': ['BRU'],
@@ -1124,6 +1132,7 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
 
     matched_city_codes = dict.fromkeys(CITY_ALIASES.get(q, []))
     scored: Dict[int, list] = {}
+    unmatched: List[int] = []
 
     for i, airport in enumerate(airports):
         if not passes(airport):
@@ -1132,11 +1141,8 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
         iata = airport.get('iata') or ''
         icao = airport.get('icao') or ''
         city_code = airport.get('city_code') or ''
-        score = -1.0
-        match_type = 'name'
-
         if iata and iata == upper:
-            score, match_type = 10000, 'iata'
+            score, match_type = 10000.0, 'iata'
         elif icao and icao == upper:
             score, match_type = 9500, 'icao'
         elif city_code and city_code == upper and len(upper) == 3:
@@ -1160,21 +1166,11 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
             score, match_type = 3000, 'iata'
         elif icao and len(upper) >= 3 and icao.startswith(upper):
             score, match_type = 3000, 'icao'
-        elif fuzzy and max_edits > 0:
-            best = distance(city) if city else max_edits + 1
-            if best > 0:
-                if len(q_tokens) == 1:
-                    for token in name_tokens:
-                        best = min(best, distance(token))
-                        if best <= 1:
-                            break
-                else:
-                    best = min(best, multi_token_distance(name_tokens))
-            if best <= max_edits:
-                score, match_type = 1000 - best * 200, 'fuzzy'
+        else:
+            unmatched.append(i)
+            continue
 
-        if score >= 0:
-            scored[i] = [score + importance[i], match_type]
+        scored[i] = [score + importance[i], match_type]
 
     # Metro expansion: an exact city match ("new york") also pulls in the other airports
     # of that city's IATA metro code (EWR is listed under "Newark" but belongs to NYC).
@@ -1188,6 +1184,25 @@ def _ranked_search(query: str, limit: int = 10, scheduled_only: bool = False,
                 scored[i] = [score, 'city_code']
             elif entry[0] < score:
                 entry[0], entry[1] = score, 'city_code'
+
+    # Typo-tolerant matches score below all others, so look for them only while the
+    # results have room left.
+    if fuzzy and max_edits > 0 and len(scored) < limit:
+        for i in unmatched:
+            if i in scored:
+                continue
+            _, name_tokens, city, _ = keys[i]
+            best = distance(city) if city else max_edits + 1
+            if best > 0:
+                if len(q_tokens) == 1:
+                    for token in name_tokens:
+                        best = min(best, distance(token))
+                        if best <= 1:
+                            break
+                else:
+                    best = min(best, multi_token_distance(name_tokens))
+            if best <= max_edits:
+                scored[i] = [1000 - best * 200 + importance[i], 'fuzzy']
 
     ranked = sorted(scored.items(), key=lambda item: (-item[1][0], item[0]))[:limit]
     return [(i, score, match_type) for i, (score, match_type) in ranked]
@@ -1208,7 +1223,7 @@ def search(query: str, limit: int = 10, scheduled_only: bool = False,
     so ``search("New York")`` includes JFK, EWR and LGA.
 
     Args:
-        query: Search text, at most 100 characters with at least 2 letters or digits
+        query: Search text, at most 100 characters with at least 2 Latin letters or digits
         limit: Maximum number of results, 1-100 (default 10)
         scheduled_only: Only airports with scheduled commercial service
         types: Only these airport types (e.g. ["large_airport"])
@@ -1221,28 +1236,28 @@ def search(query: str, limit: int = 10, scheduled_only: bool = False,
         "city", "name" or "fuzzy")
 
     Raises:
-        ValueError: If the query or an option is invalid
+        ValidationError: If the query or an option is invalid
     """
     if not isinstance(query, str):
-        raise ValueError("Search query must be a string.")
+        raise ValidationError("Search query must be a string.")
     if len(query) > 100:
-        raise ValueError("Search query must not exceed 100 characters.")
+        raise ValidationError("Search query must not exceed 100 characters.")
     if len(normalize_text(query)) < 2:
-        raise ValueError("Search query must contain at least 2 letters or digits.")
+        raise ValidationError("Search query must contain at least 2 Latin letters or digits.")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
-        raise ValueError("Invalid limit. Expected an integer between 1 and 100.")
+        raise ValidationError("Invalid limit. Expected an integer between 1 and 100.")
     if not isinstance(scheduled_only, bool):
-        raise ValueError("Invalid scheduled_only. Expected a boolean.")
+        raise ValidationError("Invalid scheduled_only. Expected a boolean.")
     if not isinstance(fuzzy, bool):
-        raise ValueError("Invalid fuzzy. Expected a boolean.")
+        raise ValidationError("Invalid fuzzy. Expected a boolean.")
     if types is not None:
         if (isinstance(types, str) or not isinstance(types, (list, tuple, set)) or not types
                 or any(not isinstance(t, str) or not t.strip() for t in types)):
-            raise ValueError("Invalid types. Expected a non-empty list of airport type strings.")
+            raise ValidationError("Invalid types. Expected a non-empty list of airport type strings.")
     if country_code is not None:
         trimmed = country_code.strip() if isinstance(country_code, str) else ''
         if not _SEARCH_COUNTRY_PATTERN.match(trimmed):
-            raise ValueError("Invalid country_code. Expected a 2-letter country code, e.g. 'GB'.")
+            raise ValidationError("Invalid country_code. Expected a 2-letter country code, e.g. 'GB'.")
         country_code = trimmed.upper()
 
     results = []
@@ -1256,7 +1271,7 @@ def search(query: str, limit: int = 10, scheduled_only: bool = False,
 
 def _sorted_by_importance(indices: List[int]) -> List[Dict[str, Any]]:
     importance = _get_search_index()['importance']
-    return [airports[i] for i in sorted(indices, key=lambda i: -importance[i])]
+    return [airports[i].copy() for i in sorted(indices, key=lambda i: -importance[i])]
 
 
 def get_airports_by_city(city: str) -> List[Dict[str, Any]]:
@@ -1276,10 +1291,10 @@ def get_airports_by_city(city: str) -> List[Dict[str, Any]]:
         A list of matching airports (empty if none)
 
     Raises:
-        ValueError: If the city is not a non-empty string
+        ValidationError: If the city is not a non-empty string of at most 100 characters
     """
-    if not isinstance(city, str) or not normalize_text(city):
-        raise ValueError("City must be a non-empty string.")
+    if not isinstance(city, str) or len(city) > 100 or not normalize_text(city):
+        raise ValidationError("City must be a non-empty string of at most 100 characters.")
     key = normalize_text(city)
     index = _get_search_index()
     indices = dict.fromkeys(index['city'].get(key, []))
@@ -1300,7 +1315,7 @@ def get_airports_by_city_code(city_code: str) -> List[Dict[str, Any]]:
         A list of matching airports (empty if none)
 
     Raises:
-        ValueError: If the code format is invalid
+        ValidationError: If the code format is invalid
     """
     code = _validate_input(
         city_code,
@@ -1331,14 +1346,15 @@ def _to_utc_datetime(date: Any) -> datetime:
         try:
             parsed = datetime.fromisoformat(text)
         except ValueError:
-            raise ValueError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
+            raise ValidationError(
+                "Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.") from None
         return parsed.replace(tzinfo=_utc_timezone.utc) if parsed.tzinfo is None else parsed
     if _is_number(date):
         try:
             return datetime.fromtimestamp(date, _utc_timezone.utc)
         except (OverflowError, OSError, ValueError):
-            raise ValueError("Invalid date. Timestamp is out of range.")
-    raise ValueError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
+            raise ValidationError("Invalid date. Timestamp is out of range.") from None
+    raise ValidationError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
 
 
 def _zone_candidates(name: str) -> List[str]:
@@ -1369,11 +1385,9 @@ def _get_airport_zone(code: str):
     airport = _get_airport_by_code(code)
     if not airport or not airport.get('time'):
         return None
-    if ZoneInfo is None:  # pragma: no cover
-        raise RuntimeError("Time zone helpers require Python 3.9+ (zoneinfo).")
     zone = _load_zone(airport['time'])
     if zone is None:
-        raise ValueError(
+        raise AirportDataError(
             f"Unknown time zone '{airport['time']}' for airport {code}. "
             "No IANA time zone database was found: run 'pip install tzdata'."
         )
@@ -1386,7 +1400,9 @@ def _get_zone(code: str):
 
 
 def _offset_minutes(local: datetime) -> int:
-    return round(local.utcoffset().total_seconds() / 60)
+    offset = local.utcoffset()
+    assert offset is not None  # only called with aware datetimes
+    return round(offset.total_seconds() / 60)
 
 
 def _year_offsets(zone, year: int) -> tuple:
@@ -1439,7 +1455,7 @@ def get_utc_offset(code: str, date: Any = None) -> Optional[float]:
         Offset in hours (e.g. -5.0, 5.5), or None if the airport is not found
 
     Raises:
-        ValueError: If the date is invalid
+        ValidationError: If the date is invalid
     """
     zone = _get_zone(code)
     if zone is None:
@@ -1462,7 +1478,7 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
         datetime), or None if the airport is not found
 
     Raises:
-        ValueError: If the date is invalid
+        ValidationError: If the date is invalid
     """
     found = _get_airport_zone(code)
     if found is None:
@@ -1500,7 +1516,7 @@ def format_airport_time(code: str, date: Any = None, fmt: Optional[str] = None) 
         The formatted string, or None if the airport is not found
 
     Raises:
-        ValueError: If the date is invalid
+        ValidationError: If the date is invalid
     """
     zone = _get_zone(code)
     if zone is None:
@@ -1508,7 +1524,7 @@ def format_airport_time(code: str, date: Any = None, fmt: Optional[str] = None) 
     local = _to_utc_datetime(date).astimezone(zone)
     if fmt is not None:
         if not isinstance(fmt, str):
-            raise ValueError("Invalid format. Expected a strftime format string.")
+            raise ValidationError("Invalid format. Expected a strftime format string.")
         return local.strftime(fmt)
     hour = local.hour % 12 or 12
     period = 'AM' if local.hour < 12 else 'PM'

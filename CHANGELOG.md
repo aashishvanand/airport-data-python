@@ -2,9 +2,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+Brings input checking in line with airport-data-js 4.1.2. Some calls that used to return a misleading result now raise an error; see **Changed**.
+
+### Added
+- **LLM tools** ([#21](https://github.com/aashishvanand/airport-data-python/issues/21)): `airport_tools` has JSON Schema definitions for 28 lookups, with the names and arguments of airport-data-js, and `execute_tool(name, args)` checks the arguments against the schema and runs the call.
+- **Error types** `ValidationError` and `AirportNotFoundError` (with the `codes` that did not match), both under `AirportDataError`. They extend `ValueError`, so existing `except ValueError` code keeps working.
+- **`preload()`** builds the search index ahead of the first search.
+- The public functions can be imported from `airports` directly, and the package has `__version__` and type information (`py.typed`).
+- `get_airports_by_city('Izmir')` and `search('izmir')` find ADB and IGL.
+
+### Changed
+- **Unknown codes raise `AirportNotFoundError`** in `is_airport_operational` (was `False`), `calculate_distance_matrix` (codes were dropped), `get_airport_stats_by_country` and `get_airport_stats_by_continent` (were all zeros).
+- **Filters are checked** in `find_airports`, `get_airport_count` and `find_nearest_airport`: unknown keys, values of the wrong type and filters that are not a dictionary raise `ValidationError` instead of matching nothing or everything. `get_airport_count(None)` raises too; leave the argument out for the total.
+- **Arguments are checked**: coordinates in `find_nearest_airport`; `limit` (1-1000) and `sort_by` in `get_largest_airports_by_continent`; 2-100 codes in `calculate_distance_matrix`; at most 500 in `get_multiple_airports`; at most 100 characters in `get_airports_by_city`; blank or non-string time zones.
+- `calculate_distance_matrix` returns whole kilometers, and statistics return averages in whole feet. `by_type` has only the types that occur; others still read as 0.
+- `min_runway_ft: 0` also matches airports without a known runway length.
+
+### Fixed
+- **Results are copies** ([#20](https://github.com/aashishvanand/airport-data-python/issues/20)): changing a returned airport changed the dataset for every later call.
+- **Data** ([#19](https://github.com/aashishvanand/airport-data-python/issues/19)): elevations of CML (780 ft), CQW (5,730), HTT (9,662) and PZI (6,483); cities of CXR (Nha Trang) and ENU (Enugu); runway lengths of KNS (5,198 ft) and LST (6,499), which were -10.
+- The `time` filter accepts retired names (`Europe/Kiev`) and surrounding spaces, and `scheduled_service` accepts a boolean.
+- Concurrent first searches no longer build the search index more than once.
+- The wheel no longer installs a top-level `tests` package.
+
+### Performance
+- `find_nearby_airports` and `find_nearest_airport` use a latitude-sorted index, `find_airports` starts from the most selective index, and `search` looks for typos only when other matches leave room ([#23](https://github.com/aashishvanand/airport-data-python/issues/23)). Results are unchanged.
+
+### Project
+- Packaging moved from `setup.py` to `pyproject.toml`, with the SPDX license `CC-BY-4.0`.
+- Only a push to `release` publishes, and the workflow tags the version and creates the GitHub release.
+- CI also tests Python 3.9, lints, type checks, validates the dataset and audits dependencies. New workflows run OpenSSF Scorecard and a weekly comparison with airport-data-js.
+
 ## [3.2.0] - 2026-12-03
 
-Brings the library in line with airport-data-js 4.1.1: the same dataset and the same search, city and time functions.
+Brings the library in line with airport-data-js 4.1.1, with some of the fixes from 4.1.2: the same dataset and the same search, city and time functions.
 
 ### Added
 - **`search(query, limit=10, scheduled_only=False, types=None, country_code=None, fuzzy=True)`**: unified, ranked search. Exact IATA > ICAO > metro code > exact city > city prefix > name prefix > substring > typo-tolerant match, with major scheduled-service airports first. Case- and accent-insensitive; an exact city match pulls in the rest of the metro area (`search('New York')` returns JFK, EWR and LGA). Results are copies with `score` and `match_type`.

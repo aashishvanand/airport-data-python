@@ -23,6 +23,12 @@ class TestElevation(unittest.TestCase):
         for code, elevation in expected.items():
             self.assertEqual(ad.get_airport_by_iata(code)[0]['elevation_ft'], elevation, code)
 
+    def test_elevations_stored_in_metres(self):
+        # Issue #19: OurAirports has metres for CML, CQW and HTT, and a wrong value for PZI.
+        expected = {'CML': 780, 'CQW': 5730, 'HTT': 9662, 'PZI': 6483}
+        for code, elevation in expected.items():
+            self.assertEqual(ad.get_airport_by_iata(code)[0]['elevation_ft'], elevation, code)
+
     def test_no_impossible_elevations(self):
         # Daocheng Yading (14,472 ft) is the highest airport in the world.
         for airport in ad.airports:
@@ -30,6 +36,14 @@ class TestElevation(unittest.TestCase):
             if elevation is not None:
                 self.assertLessEqual(elevation, 14600, airport['icao'])
                 self.assertGreaterEqual(elevation, -1500, airport['icao'])
+
+
+class TestCities(unittest.TestCase):
+    def test_corrected_names(self):
+        # Issue #19: these were 'Nha Trang/nha Trang aiurportCam Ranh' and 'Enegu'.
+        for code, city in {'CXR': 'Nha Trang', 'ENU': 'Enugu'}.items():
+            self.assertEqual(ad.get_airport_by_iata(code)[0]['city'], city)
+            self.assertIn(code, [a['iata'] for a in ad.get_airports_by_city(city)])
 
 
 class TestFuzzyMultiWordNames(unittest.TestCase):

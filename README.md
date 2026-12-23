@@ -16,7 +16,9 @@ A comprehensive Python library providing easy retrieval of airport data based on
 - 🕒 **Timezone-based airport lookup**
 - 💡 **Autocomplete suggestions** for search interfaces
 - 🎯 **Advanced multi-criteria filtering**
+- 🤖 **LLM tool definitions** with an argument-checking dispatcher
 - **Built-in error handling** for invalid input formats
+- **Typed** (`py.typed`), with no dependencies on Linux and macOS
 - **Efficiently packaged** with gzipped data
 
 ## Installation
@@ -36,18 +38,18 @@ Each airport object contains the following fields:
     "iata": "SIN",                    # 3-letter IATA code
     "icao": "WSSS",                   # 4-letter ICAO code
     "time": "Asia/Singapore",         # Timezone identifier
-    "utc": 8,                         # UTC offset in hours (int)
+    "utc": 8,                         # Deprecated: UTC offset in July (int or float), see below
     "country_code": "SG",             # 2-letter country code
     "continent": "AS",                # 2-letter continent code (AS, EU, NA, SA, AF, OC, AN)
     "airport": "Singapore Changi Airport",  # Airport name
     "latitude": 1.361173,             # Latitude coordinate (float)
     "longitude": 103.990201,          # Longitude coordinate (float)
-    "elevation_ft": 22,               # Elevation in feet (int)
+    "elevation_ft": 22,               # Elevation in feet (int), or None when unknown
     "type": "large_airport",          # Airport type
     "scheduled_service": "TRUE",      # Has scheduled commercial service ("TRUE"/"FALSE")
     "wikipedia": "https://en.wikipedia.org/wiki/Singapore_Changi_Airport",
     "website": "http://www.changiairport.com",
-    "runway_length": 13200,           # Longest runway in feet (int)
+    "runway_length": 13200,           # Longest runway in feet (int), or None when unknown
     "flightradar24_url": "https://www.flightradar24.com/airport/SIN",
     "radarbox_url": "https://www.radarbox.com/airport/WSSS",
     "flightaware_url": "https://www.flightaware.com/live/airport/WSSS",
@@ -60,7 +62,7 @@ Each airport object contains the following fields:
 
 Codes are trimmed and case-insensitive everywhere: `'lhr'`, `' LHR '` and `'LHR'` are equivalent.
 
-The `utc` field is a July snapshot, so it is wrong for about half the year in regions with daylight saving time. Use `get_utc_offset()` instead.
+The `utc` field is deprecated: it is a July snapshot, so it is wrong for about half the year in regions with daylight saving time. Use `get_utc_offset()` instead.
 
 ## Basic Usage
 
@@ -83,6 +85,10 @@ print(len(airports))  # Multiple airports matching "Singapore"
 nearby = airport_data.find_nearby_airports(1.35019, 103.994003, 50)
 print(nearby)  # Airports near Singapore Changi
 ```
+
+The functions can also be imported from the package itself: `from airports import search, get_airport_by_iata`.
+
+Results are copies, so changing one does not affect later lookups.
 
 ## API Reference
 
@@ -118,10 +124,10 @@ airport_data.search('london', country_code='GB', types=['large_airport'])
 airport_data.search('paris', scheduled_only=True, limit=3)
 ```
 
-Raises `ValueError` if the query is over 100 characters or has fewer than 2 letters or digits.
+Raises `ValueError` if the query is over 100 characters or has fewer than 2 Latin letters or digits. The first search or city lookup builds an index (about 0.3 s); call `airport_data.preload()` at startup to do that ahead of time.
 
 #### `search_by_name(query, max_results=100)`
-Searches for airports by name (case- and accent-insensitive, at least 2 letters or digits).
+Searches for airports by name (case- and accent-insensitive, at least 2 Latin letters or digits).
 
 ```python
 airports = airport_data.search_by_name('Heathrow')
@@ -233,6 +239,8 @@ long_runway_airports = airport_data.find_airports({
 })
 ```
 
+Any airport field can be a filter, plus `has_scheduled_service` (boolean) and `min_runway_ft` (number). `scheduled_service` takes a boolean or `"TRUE"`/`"FALSE"`, and `time` also accepts retired names (`Europe/Kiev`). An unknown key or a value of the wrong type raises `ValidationError`.
+
 #### `get_autocomplete_suggestions(query, limit=10)`
 Provides autocomplete suggestions for search interfaces, using the `search` ranking without typo tolerance (codes, cities, metro codes and names; major airports first). Returns an empty list for queries shorter than 2 or longer than 100 characters.
 
@@ -294,19 +302,21 @@ links = airport_data.get_airport_links('SIN')
  stats = airport_data.get_airport_stats_by_country('US')
  # Returns:
  # {
- #   'total': 5432,
+ #   'total': 4405,
  #   'by_type': {
- #     'large_airport': 139,
- #     'medium_airport': 467,
- #     'small_airport': 4826,
+ #     'small_airport': 2795,
+ #     'large_airport': 177,
+ #     'medium_airport': 1363,
  #     ...
  #   },
- #   'with_scheduled_service': 606,
- #   'average_runway_length': 5234,
- #   'average_elevation': 1245,
+ #   'with_scheduled_service': 1333,
+ #   'average_runway_length': 5036,
+ #   'average_elevation': 1284,
  #   'timezones': ['America/New_York', 'America/Chicago', ...]
  # }
  ```
+ 
+ Averages are rounded to whole feet. `by_type` has the types that occur; any other type counts as 0. A country without airports raises `AirportNotFoundError`.
  
  #### `get_airport_stats_by_continent(continent_code)`
  Gets comprehensive statistics about airports on a specific continent.
@@ -317,7 +327,7 @@ links = airport_data.get_airport_links('SIN')
  ```
  
  #### `get_largest_airports_by_continent(continent_code, limit=10, sort_by='runway')`
- Gets the largest airports on a continent by runway length or elevation.
+ Gets the largest airports on a continent by runway length or elevation. `limit` is 1 to 1000.
  
  ```python
  # Get top 5 airports in Asia by runway length
@@ -330,7 +340,7 @@ links = airport_data.get_airport_links('SIN')
  ### Bulk Operations
  
  #### `get_multiple_airports(codes)`
- Fetches multiple airports by their IATA or ICAO codes in one call.
+ Fetches up to 500 airports by their IATA or ICAO codes in one call.
  
  ```python
  airports = airport_data.get_multiple_airports(['SIN', 'LHR', 'JFK', 'WSSS'])
@@ -338,7 +348,7 @@ links = airport_data.get_airport_links('SIN')
  ```
  
  #### `calculate_distance_matrix(codes)`
- Calculates distances between all pairs of airports in a list.
+ Calculates distances in whole kilometers between all pairs of 2 to 100 airports. Unknown codes raise `AirportNotFoundError`.
  
  ```python
  matrix = airport_data.calculate_distance_matrix(['SIN', 'LHR', 'JFK'])
@@ -346,7 +356,7 @@ links = airport_data.get_airport_links('SIN')
  # {
  #   'airports': [...],
  #   'distances': {
- #     'SIN': { 'SIN': 0, 'LHR': 10872, 'JFK': 15344 },
+ #     'SIN': { 'SIN': 0, 'LHR': 10882, 'JFK': 15339 },
  #     ...
  #   }
  # }
@@ -387,26 +397,84 @@ links = airport_data.get_airport_links('SIN')
  ```
  
  #### `is_airport_operational(code)`
- Checks if an airport has scheduled commercial service.
+ Checks if an airport has scheduled commercial service. An unknown code raises `AirportNotFoundError`.
  
  ```python
  is_operational = airport_data.is_airport_operational('SIN')  # True
  ```
 
-## Error Handling
+## LLM Tool Calling
 
-Functions raise `ValueError` for **invalid input formats** (e.g., wrong length, invalid characters). For valid formats that simply don't match any airport, an empty list is returned instead.
+`airport_tools` has a JSON Schema definition for each lookup, with the same names and arguments as [airport-data-js](https://github.com/aashishvanand/airport-data-js). `execute_tool(name, args)` checks the arguments against the schema and calls the library; every result can be passed to `json.dumps`.
 
 ```python
-# Invalid format raises ValueError
+from airports import airport_tools, execute_tool
+
+execute_tool('search', {'query': 'New York', 'limit': 3})
+execute_tool('search', {'query': 'x'})
+# ValidationError: Invalid arguments for search: query must have at least 2 characters
+```
+
+With the Anthropic SDK:
+
+```python
+import json
+import anthropic
+from airports import airport_tools, execute_tool
+
+client = anthropic.Anthropic()
+tools = [{'name': t['name'], 'description': t['description'], 'input_schema': t['parameters']}
+         for t in airport_tools]
+messages = [{'role': 'user', 'content': 'How far is Heathrow from JFK?'}]
+
+while True:
+    response = client.messages.create(model='claude-opus-5-6', max_tokens=1024, tools=tools, messages=messages)
+    if response.stop_reason != 'tool_use':
+        break
+    results = []
+    for block in response.content:
+        if block.type == 'tool_use':
+            try:
+                result = {'content': json.dumps(execute_tool(block.name, block.input))}
+            except ValueError as error:  # lets the model correct its call
+                result = {'content': str(error), 'is_error': True}
+            results.append({'type': 'tool_result', 'tool_use_id': block.id, **result})
+    messages += [{'role': 'assistant', 'content': response.content}, {'role': 'user', 'content': results}]
+```
+
+With the OpenAI SDK, pass the definitions as functions and parse the arguments:
+
+```python
+tools = [{'type': 'function', 'function': t} for t in airport_tools]
+# for each call in response.choices[0].message.tool_calls:
+result = execute_tool(call.function.name, json.loads(call.function.arguments))
+```
+
+## Error Handling
+
+Functions raise `ValidationError` for **invalid input** (e.g., wrong length, invalid characters, a limit out of range). For valid codes that simply don't match any airport, lookups return an empty list instead.
+
+`is_airport_operational`, `calculate_distance_matrix` and the statistics functions have no empty result, so they raise `AirportNotFoundError` for an unknown code; its `codes` attribute lists the codes that did not match.
+
+Both extend `AirportDataError`, which extends `ValueError`, so `except ValueError` catches everything.
+
+```python
+from airports import AirportNotFoundError, ValidationError
+
+# Invalid format raises ValidationError
 try:
     airport = airport_data.get_airport_by_iata('AB')  # Too short
-except ValueError as e:
+except ValidationError as e:
     print(e)  # "Invalid IATA format. Please provide a 3-letter code, e.g., 'AAA'."
 
 # Valid format but non-existent code returns empty list
 result = airport_data.get_airport_by_iata('XYZ')
 print(result)  # []
+
+try:
+    airport_data.is_airport_operational('XYZ')
+except AirportNotFoundError as e:
+    print(e.codes)  # ['XYZ']
 ```
 
 ## Examples
@@ -472,8 +540,8 @@ for ap in airports:
 
 # Calculate distance matrix for route planning
 matrix = airport_data.calculate_distance_matrix(['SIN', 'LHR', 'JFK'])
-print(f"Distance from SIN to LHR: {matrix['distances']['SIN']['LHR']:.0f} km")
-print(f"Distance from LHR to JFK: {matrix['distances']['LHR']['JFK']:.0f} km")
+print(f"Distance from SIN to LHR: {matrix['distances']['SIN']['LHR']} km")
+print(f"Distance from LHR to JFK: {matrix['distances']['LHR']['JFK']} km")
 ```
 
 ### Validation utilities
@@ -596,12 +664,13 @@ venv\Scripts\activate
 5. **Install development dependencies:**
 ```bash
 pip install --upgrade pip
-pip install build twine pytest pytest-cov
+pip install -e ".[dev]"
 ```
 
-6. **Install the package in development mode:**
+6. **Lint and type check:**
 ```bash
-pip install -e .
+ruff check .
+mypy
 ```
 
 7. **Generate the compressed data file (if needed):**
@@ -681,6 +750,20 @@ python scripts/generate_airports_gz.py --source custom_data.json --output custom
 python scripts/generate_airports_gz.py --verify-only
 ```
 
+#### Checks and Sync
+```bash
+# Validate the dataset, and that airports.json and airports.gz match
+python scripts/validate_dataset.py
+
+# Time the main operations
+python scripts/benchmark.py
+
+# Compare with an airport-data-js checkout (also runs weekly in CI)
+python scripts/compare_js_data.py ../airport-data-js/data/airports.json
+```
+
+`scripts/sync_js_tools.py` updates the LLM tool definitions from airport-data-js; see its docstring.
+
 ### Quick Development Workflow
 
 For ongoing development, use this workflow:
@@ -719,7 +802,7 @@ pip install dist/airports_py-*.whl --force-reinstall
 - Run individual tests: `python -m pytest tests/test_airport_data.py::TestAirportData::test_get_airport_by_iata -v`
 
 **If build fails:**
-- Ensure `setup.py` has correct package data configuration
+- Ensure `pyproject.toml` has correct package data configuration
 - Check that `airports/data/airports.gz` exists and is included in package
 
 ### Deactivating Environment
