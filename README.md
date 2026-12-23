@@ -88,7 +88,7 @@ print(nearby)  # Airports near Singapore Changi
 
 The functions can also be imported from the package itself: `from airports import search, get_airport_by_iata`.
 
-Results are copies, so changing one does not affect later lookups.
+Results are copies, so changing one does not affect later lookups. Treat `airport_data.airports`, the full list, as read-only: lookups use indexes built from it on import.
 
 ## API Reference
 

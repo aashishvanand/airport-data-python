@@ -29,6 +29,8 @@ class TestDataset(unittest.TestCase):
         sin, lhr = (copy.deepcopy(ad.get_airport_by_iata(c)[0]) for c in ('SIN', 'LHR'))
         zones = {'Asia/Singapore', 'Europe/London', 'Europe/Kiev'}
         self.assertEqual(validate.find_problems([sin, lhr], zones), [])
+        # A valid name that databases built without 'backward' leave out
+        self.assertEqual(validate.find_problems([{**sin, 'time': 'America/Yellowknife'}], zones), [])
         for field, value in {'iata': 'S1N', 'icao': None, 'latitude': 91, 'longitude': '1', 'continent': 'XX',
                              'type': 'x', 'scheduled_service': True, 'elevation_ft': 14601, 'runway_length': -10,
                              'time': 'Europe/Kiev', 'website': 'ftp://x', 'city': None, 'faa_code': 'x'}.items():

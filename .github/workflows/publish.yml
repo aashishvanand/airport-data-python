@@ -1,6 +1,8 @@
 # Build and publish the Python package. A push to the release branch publishes the version
-# in airports/__init__.py to PyPI, then tags it and creates the GitHub release. A push
-# that does not change the version publishes nothing.
+# in airports/__init__.py: it tags the commit, uploads to PyPI and creates the GitHub
+# release. A push that does not change the version publishes nothing. The tag comes first
+# so that a re-run knows the version is from its own commit and can finish the release.
+# "Run workflow" only uploads to TestPyPI.
 name: Publish Python Package
 
 on:
@@ -59,9 +61,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      is-new: ${{ steps.version.outputs.is-new }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,28 +79,6 @@ jobs:
 
     - name: Validate dataset
       run: python scripts/validate_dataset.py
-
-    - name: Check version
-      id: version
-      run: |
-        VERSION=$(python -c "import airports; print(airports.__version__)")
-        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-        STATUS=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "https://pypi.org/pypi/airports-py/$VERSION/json")
-        case "$STATUS" in
-          200)
-            echo "is-new=false" >> "$GITHUB_OUTPUT"
-            echo "Version $VERSION is already on PyPI; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
-            exit 0 ;;
-          404) echo "is-new=true" >> "$GITHUB_OUTPUT" ;;
-          *) echo "::error::PyPI answered with status $STATUS"; exit 1 ;;
-        esac
-        # The version needs release notes, and its tag must not point to another commit.
-        python scripts/changelog_section.py "$VERSION" > /dev/null
-        TAGGED=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
-        if [ -n "$TAGGED" ] && [ "$TAGGED" != "$GITHUB_SHA" ]; then
-          echo "::error::Tag v$VERSION already exists on commit $TAGGED"
-          exit 1
-        fi
 
     - name: Build package
       run: python -m build
@@ -148,10 +125,69 @@ jobs:
         repository-url: https://test.pypi.org/legacy/
         print-hash: true
 
+  plan:
+    name: Check version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Decide what to publish
+      id: version
+      run: |
+        VERSION=$(python3 -c "import airports; print(airports.__version__)")
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        # An annotated tag has a second line, ending in ^{}, with the commit it points to.
+        TAGGED=$(git ls-remote origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | tail -n 1 | cut -f1)
+        if [ "$TAGGED" != "$GITHUB_SHA" ]; then
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "https://pypi.org/pypi/airports-py/$VERSION/json")
+          if [ "$STATUS" = 200 ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Version $VERSION was already released; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          elif [ "$STATUS" != 404 ]; then
+            echo "::error::PyPI answered with status $STATUS"
+            exit 1
+          elif [ -n "$TAGGED" ]; then
+            echo "::error::Tag v$VERSION is on commit $TAGGED, but the version is not on PyPI. Re-run that release, or delete the tag."
+            exit 1
+          fi
+        fi
+        # The version needs release notes.
+        python3 scripts/changelog_section.py "$VERSION" > /dev/null
+        echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  tag:
+    name: Tag the version
+    needs: [test, build, plan]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+    - name: Create tag
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: v${{ needs.plan.outputs.version }}
+      run: |
+        # An existing tag is on this commit: the plan job checked it.
+        gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null \
+          || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+
   publish-to-pypi:
     name: Publish to PyPI
-    if: github.event_name == 'push' && github.ref == 'refs/heads/release' && needs.build.outputs.is-new == 'true'
-    needs: [test, build]
+    needs: [plan, tag]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -170,10 +206,13 @@ jobs:
 
     - name: Publish package to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      with:
+        # A re-run after an interrupted upload adds only the missing files
+        skip-existing: true
 
   github-release:
-    name: Tag and create GitHub release
-    needs: [build, publish-to-pypi]
+    name: Create GitHub release
+    needs: [plan, publish-to-pypi]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -187,7 +226,9 @@ jobs:
     - name: Create release
       env:
         GH_TOKEN: ${{ github.token }}
-        VERSION: ${{ needs.build.outputs.version }}
+        GH_REPO: ${{ github.repository }}
+        VERSION: ${{ needs.plan.outputs.version }}
       run: |
+        if gh release view "v$VERSION" > /dev/null 2>&1; then exit 0; fi
         python3 scripts/changelog_section.py "$VERSION" > "$RUNNER_TEMP/notes.md"
-        gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+        gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

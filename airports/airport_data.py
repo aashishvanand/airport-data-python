@@ -30,6 +30,8 @@ def _tz_key(name: str) -> str:
 
 # Load the gzipped JSON data from the data directory
 data_file_path = os.path.join(os.path.dirname(__file__), 'data', 'airports.gz')
+# Read-only: the indexes below are built once, so changing this list or its records
+# makes lookups inconsistent. Every function returns copies that are safe to change.
 with gzip.open(data_file_path, 'rt', encoding='utf-8') as f:
     airports: List[Dict[str, Any]] = json.load(f)
 
@@ -113,6 +115,7 @@ def _haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> f
     a = (math.sin(d_lat / 2) ** 2 +
          math.cos(_to_rad(lat1)) * math.cos(_to_rad(lat2)) *
          math.sin(d_lon / 2) ** 2)
+    a = min(a, 1.0)  # rounding can exceed 1 for antipodal points
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return _EARTH_RADIUS_KM * c
 
@@ -686,8 +689,9 @@ def get_largest_airports_by_continent(continent_code: str, limit: int = 10, sort
     if sort_by not in ('runway', 'elevation'):
         raise ValidationError("Invalid sort_by value. Must be 'runway' or 'elevation'.")
 
+    # Unknown values rank last, below airports under sea level.
     field = 'elevation_ft' if sort_by == 'elevation' else 'runway_length'
-    ranked = sorted(_continent_index.get(code, []), key=lambda a: a.get(field) or 0, reverse=True)
+    ranked = sorted(_continent_index.get(code, []), key=lambda a: -math.inf if a.get(field) is None else a[field], reverse=True)
     return _copies(ranked[:limit])
 
 def _code_list(codes: Any, maximum: int, type_error: str, size_error: str) -> List[Any]:
@@ -743,6 +747,8 @@ def calculate_distance_matrix(codes: Iterable[str]) -> Dict[str, Any]:
         airport = _get_airport_by_code(code)
         if airport is None:
             unknown.append(code)
+        elif airport.get('latitude') is None or airport.get('longitude') is None:
+            raise AirportDataError(f"Airport {code} has no coordinates.")
         else:
             resolved.append((code, airport))
     if unknown:
@@ -810,12 +816,13 @@ def find_nearest_airport(lat: float, lon: float, filters: Optional[Mapping[str, 
     if len(candidates) == len(airports):
         distance, i = _nearest(lat, lon)
         nearest = airports[i]
-    elif candidates:
-        distance, nearest = min(
-            ((_haversine_distance(lat, lon, a['latitude'], a['longitude']), a) for a in candidates),
-            key=lambda found: found[0])
     else:
-        return None
+        located = [a for a in candidates if a.get('latitude') is not None and a.get('longitude') is not None]
+        if not located:
+            return None
+        distance, nearest = min(
+            ((_haversine_distance(lat, lon, a['latitude'], a['longitude']), a) for a in located),
+            key=lambda found: found[0])
     return {**nearest, 'distance': round(distance, 2)}
 
 def validate_iata_code(code: str) -> bool:
@@ -1357,6 +1364,14 @@ def _to_utc_datetime(date: Any) -> datetime:
     raise ValidationError("Invalid date. Provide a datetime, an ISO 8601 string or a Unix timestamp.")
 
 
+def _to_local(date: Any, zone: ZoneInfo) -> datetime:
+    """The instant ``date`` (see :func:`_to_utc_datetime`) in a time zone."""
+    try:
+        return _to_utc_datetime(date).astimezone(zone)
+    except OverflowError:  # before year 1 or after year 9999 in local time
+        raise ValidationError("Invalid date. The local date is out of range.") from None
+
+
 def _zone_candidates(name: str) -> List[str]:
     """Names to try for a stored zone, best first.
 
@@ -1407,7 +1422,8 @@ def _offset_minutes(local: datetime) -> int:
 
 def _year_offsets(zone, year: int) -> tuple:
     """UTC offsets (minutes) on 1 January and 1 July of a year."""
-    return tuple(_offset_minutes(datetime(year, month, 1, tzinfo=_utc_timezone.utc).astimezone(zone))
+    day = 2 if year == 1 else 1  # 1 January of year 1 is in year 0 west of Greenwich
+    return tuple(_offset_minutes(datetime(year, month, day, tzinfo=_utc_timezone.utc).astimezone(zone))
                  for month in (1, 7))
 
 
@@ -1460,7 +1476,7 @@ def get_utc_offset(code: str, date: Any = None) -> Optional[float]:
     zone = _get_zone(code)
     if zone is None:
         return None
-    return _offset_minutes(_to_utc_datetime(date).astimezone(zone)) / 60
+    return _offset_minutes(_to_local(date, zone)) / 60
 
 
 def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
@@ -1484,7 +1500,7 @@ def get_local_time(code: str, date: Any = None) -> Optional[Dict[str, Any]]:
     if found is None:
         return None
     zone_name, zone = found
-    local = _to_utc_datetime(date).astimezone(zone)
+    local = _to_local(date, zone)
     offset = _offset_minutes(local)
 
     date_str = f"{local.year:04d}-{local.month:02d}-{local.day:02d}"
@@ -1521,7 +1537,7 @@ def format_airport_time(code: str, date: Any = None, fmt: Optional[str] = None) 
     zone = _get_zone(code)
     if zone is None:
         return None
-    local = _to_utc_datetime(date).astimezone(zone)
+    local = _to_local(date, zone)
     if fmt is not None:
         if not isinstance(fmt, str):
             raise ValidationError("Invalid format. Expected a strftime format string.")

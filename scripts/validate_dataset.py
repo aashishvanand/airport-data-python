@@ -20,7 +20,7 @@ from zoneinfo import available_timezones
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from airports._tz_data import TZ_RENAMES  # noqa: E402
+from airports._tz_data import TZ_BACKWARD_LINKS, TZ_RENAMES  # noqa: E402
 
 DATA_DIR = _PROJECT_ROOT / 'airports' / 'data'
 CONTINENTS = {'AF', 'AN', 'AS', 'EU', 'NA', 'OC', 'SA'}
@@ -62,7 +62,8 @@ def find_problems(airports, zones):
             or in_range(get('elevation_ft'), MIN_ELEVATION_FT, MAX_ELEVATION_FT),
             'runway_length': get('runway_length') is None or in_range(get('runway_length'), 1, 20_000),
             # A retired spelling ('Europe/Kiev') is still a valid zone name, so check it separately.
-            'time': get('time') in zones and get('time') not in TZ_RENAMES,
+            # TZ_BACKWARD_LINKS has valid names that some systems' databases leave out.
+            'time': (get('time') in zones or get('time') in TZ_BACKWARD_LINKS) and get('time') not in TZ_RENAMES,
             'city': isinstance(get('city'), str),
             'city_code': matches(r'([A-Z]{3})?', get('city_code')),
         }

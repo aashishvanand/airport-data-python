@@ -66,6 +66,26 @@ class TestIndexedQueries(unittest.TestCase):
             self.assertEqual((nearest['distance'], nearest['airport']),
                              (round(scan[0][0], 2), ad.airports[scan[0][1]]['airport']), (lat, lon))
 
+    def test_antipodal_point(self):
+        # Exactly opposite ABN, where rounding makes the haversine term exceed 1.
+        lat, lon = -5.5, 125.91666699999999
+        self.assertEqual(ad.find_nearest_airport(lat, lon, {'iata': 'ABN'})['distance'], 20015.09)
+        self.assertEqual(len(ad.find_nearby_airports(lat, lon, 21000)), len(ad.airports))
+
+    def test_airport_without_coordinates(self):
+        record = {'iata': 'QQ1', 'latitude': None, 'longitude': None}
+        with mock.patch.object(ad, '_find_airports', return_value=[record]):
+            self.assertIsNone(ad.find_nearest_airport(0, 0, {'city': 'x'}))
+        with mock.patch.object(ad, '_get_airport_by_code', return_value=record), \
+                self.assertRaises(ad.AirportDataError):
+            ad.calculate_distance_matrix(['AAA', 'BBB'])
+
+    def test_unknown_elevation_ranks_last(self):
+        records = [{'elevation_ft': value} for value in (None, -1200, 0, 50)]
+        with mock.patch.dict(ad._continent_index, AS=records):
+            ranked = ad.get_largest_airports_by_continent('AS', 4, 'elevation')
+        self.assertEqual([a['elevation_ft'] for a in ranked], [50, 0, -1200, None])
+
     def test_nearest_without_matches(self):
         self.assertIsNone(ad.find_nearest_airport(0, 0, {'iata': 'ZZZ'}))
 

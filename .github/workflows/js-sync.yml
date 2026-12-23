@@ -18,9 +18,8 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
+    outputs:
+      differs: ${{ steps.compare.outputs.differs }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,13 +63,36 @@ jobs:
           echo
           cat "$RUNNER_TEMP/tools.md"
           echo
-          echo 'To update: copy `data/airports.json` from airport-data-js to `airports/data/` and run `python scripts/generate_airports_gz.py`; for the tools, run `python scripts/sync_js_tools.py`.'
+          echo 'To update: copy `data/airports.json` from airport-data-js to `airports/data/` and run `python scripts/generate_airports_gz.py`; for the tools, follow the steps at the top of `scripts/sync_js_tools.py`.'
         } > "$RUNNER_TEMP/body.md"
         cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
         echo "differs=$DIFFERS" >> "$GITHUB_OUTPUT"
 
-    - name: Open or update the issue
+    - name: Upload report
       if: steps.compare.outputs.differs == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: report
+        path: ${{ runner.temp }}/body.md
+        retention-days: 7
+
+  # Separate, so that code from airport-data-js never runs next to a write token.
+  report:
+    needs: compare
+    if: needs.compare.outputs.differs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+    - name: Download report
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: report
+        path: ${{ runner.temp }}
+
+    - name: Open or update the issue
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}

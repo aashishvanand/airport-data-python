@@ -104,6 +104,14 @@ class TestExecuteTool(unittest.TestCase):
         self.assertEqual(str(caught.exception), 'Invalid arguments for findNearbyAirports: lon is required; '
                                                 'x is not an argument of this tool; lat must be <= 90; limit must be >= 1')
 
+    def test_dates_out_of_range_in_local_time(self):
+        for name in ('getUtcOffset', 'getLocalTime', 'formatAirportTime'):
+            for code, date in (('JFK', '0001-01-01T00:00:00Z'), ('NRT', '9999-12-31T23:00:00Z')):
+                with self.assertRaises(ValidationError, msg=(name, code)):
+                    execute_tool(name, {'code': code, 'date': date})
+            for code, date in (('JFK', '0001-06-01T00:00:00Z'), ('JFK', '9999-12-31T23:00:00Z')):
+                self.assertIsNotNone(execute_tool(name, {'code': code, 'date': date}))
+
     def test_library_errors_pass_through(self):
         with self.assertRaises(AirportNotFoundError):
             execute_tool('isAirportOperational', {'code': 'ZZZ'})

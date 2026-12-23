@@ -113,9 +113,9 @@ Publishing is handled by the repository maintainers. The process is as follows:
 
 ### 3. Publish to PyPI
 
-Merge `main` into the `release` branch. The publish workflow runs the full test suite across Python 3.9-3.14, builds the package and publishes it to [PyPI](https://pypi.org/p/airports-py) using trusted publishing (no API tokens needed). It then tags the commit `vX.Y.Z` and creates the GitHub release, so don't create either by hand.
+Merge `main` into the `release` branch. The publish workflow runs the full test suite across Python 3.9-3.14, builds the package and publishes it to [PyPI](https://pypi.org/p/airports-py) using trusted publishing (no API tokens needed). It tags the commit `vX.Y.Z` just before the upload and creates the GitHub release after it, so don't create either by hand.
 
-If the version is already on PyPI, nothing is published. If the tag already exists on another commit, the workflow fails before publishing.
+If the version was already released from another commit, nothing is published. If a release stops halfway, re-run its workflow run: it uploads only the missing files and creates the GitHub release if there is none. To release a different commit under a version that never reached PyPI, delete its tag first; the workflow fails until then.
 
 ### 4. Verify the release
 
