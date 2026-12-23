@@ -6,6 +6,7 @@ The following versions of `airports-py` are currently receiving security updates
 
 | Version | Supported |
 | ------- | --------- |
+| 4.0.x   | Yes       |
 | 3.2.x   | Yes       |
 | 3.1.x   | Yes       |
 | 3.0.x   | No        |

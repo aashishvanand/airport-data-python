@@ -41,7 +41,7 @@ from .errors import AirportDataError, AirportNotFoundError, ValidationError
 from .tools import airport_tools, execute_tool
 
 # The package version; pyproject.toml reads it from here.
-__version__ = "3.2.0"
+__version__ = "4.0.0"
 
 __all__ = [
     "AirportDataError",

@@ -37,6 +37,10 @@ class TestDataset(unittest.TestCase):
             problems = validate.find_problems([{**sin, field: value}, lhr], zones)
             self.assertEqual(len(problems), 1, (field, problems))
             self.assertIn(f'invalid {field}', problems[0])
+        heliport = {**sin, 'type': 'heliport', 'runway_length': 60}
+        self.assertEqual(validate.find_problems([heliport], zones), [])
+        self.assertEqual(len(validate.find_problems([{**heliport, 'type': 'small_airport'}], zones)), 1)
+        self.assertEqual(len(validate.find_problems([{**sin, 'country_code': 'NL'}], zones)), 1)
         self.assertEqual(len(validate.find_problems([sin, sin], zones)), 3)  # iata, icao and position
 
     def test_overrides_are_applied(self):

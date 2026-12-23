@@ -27,6 +27,10 @@ CONTINENTS = {'AF', 'AN', 'AS', 'EU', 'NA', 'OC', 'SA'}
 TYPES = {'large_airport', 'medium_airport', 'small_airport', 'heliport', 'seaplane_base', 'closed'}
 MIN_ELEVATION_FT = -1_500  # the Dead Sea area is about -1,400 ft
 MAX_ELEVATION_FT = 14_600  # Daocheng Yading (DCY), the highest airport, is 14,472 ft
+MIN_RUNWAY_FT = 300  # shorter values are helipads or mistyped, except at heliports
+MAX_RUNWAY_FT = 16_500
+# ICAO prefixes per country, for countries whose records have been cleaned up.
+ICAO_PREFIXES = {'NL': ('EH',)}
 URL_FIELDS = ('website', 'wikipedia', 'flightradar24_url', 'radarbox_url', 'flightaware_url')
 # Not a valid IATA code (it is Canada's CYR6 without the C), but airport-data-js has it too.
 KNOWN_BAD_IATA = {'YR6'}
@@ -48,7 +52,8 @@ def find_problems(airports, zones):
         get = airport.get
         checks = {
             'iata': matches(r'([A-Z]{3})?', get('iata')) or get('iata') in KNOWN_BAD_IATA,
-            'icao': matches(r'([A-Z0-9]{4})?', get('icao')),
+            'icao': matches(r'([A-Z0-9]{4})?', get('icao'))
+            and (get('icao') == '' or get('icao').startswith(ICAO_PREFIXES.get(get('country_code'), ''))),
             'faa_code': 'faa_code' not in airport or matches(r'[A-Z0-9]{3}', get('faa_code')),
             'airport': matches(r'.*\S.*', get('airport')),
             'latitude': in_range(get('latitude'), -90, 90),
@@ -60,7 +65,8 @@ def find_problems(airports, zones):
             'utc': in_range(get('utc'), -12, 14),
             'elevation_ft': get('elevation_ft') is None
             or in_range(get('elevation_ft'), MIN_ELEVATION_FT, MAX_ELEVATION_FT),
-            'runway_length': get('runway_length') is None or in_range(get('runway_length'), 1, 20_000),
+            'runway_length': get('runway_length') is None
+            or in_range(get('runway_length'), 1 if get('type') == 'heliport' else MIN_RUNWAY_FT, MAX_RUNWAY_FT),
             # A retired spelling ('Europe/Kiev') is still a valid zone name, so check it separately.
             # TZ_BACKWARD_LINKS has valid names that some systems' databases leave out.
             'time': (get('time') in zones or get('time') in TZ_BACKWARD_LINKS) and get('time') not in TZ_RENAMES,
