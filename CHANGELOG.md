@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [4.0.0] - 2026-12-24
 
-Updates the dataset to airport-data-js 4.2.0 and brings input checking in line with airport-data-js 4.1.2. Some calls that used to return a misleading result now raise an error; see **Changed**.
+Updates the dataset and checks input more strictly. This is a major version because some calls that used to return a misleading result now raise an error; see **Changed**.
 
 ### Added
 - **LLM tools** ([#21](https://github.com/aashishvanand/airport-data-python/issues/21)): `airport_tools` has JSON Schema definitions for 28 lookups, with the names and arguments of airport-data-js, and `execute_tool(name, args)` checks the arguments against the schema and runs the call.
@@ -18,7 +18,7 @@ Updates the dataset to airport-data-js 4.2.0 and brings input checking in line w
 - **Filters are checked** in `find_airports`, `get_airport_count` and `find_nearest_airport`: unknown keys, values of the wrong type and filters that are not a dictionary raise `ValidationError` instead of matching nothing or everything. `get_airport_count(None)` raises too; leave the argument out for the total.
 - **Arguments are checked**: coordinates in `find_nearest_airport`; `limit` (1-1000) and `sort_by` in `get_largest_airports_by_continent`; 2-100 codes in `calculate_distance_matrix`; at most 500 in `get_multiple_airports`; at most 100 characters in `get_airports_by_city`; blank or non-string time zones.
 - `calculate_distance_matrix` returns whole kilometers, and statistics return averages in whole feet. `by_type` has only the types that occur; others still read as 0.
-- **Dataset** updated to airport-data-js 4.2.0 (18,766 airports):
+- **Dataset** updated (18,766 airports), the same data as airport-data-js:
   - Runway lengths now come from OurAirports, with corrections: 3,338 changed, 3,905 filled in and 6 implausible ones cleared. Istanbul (IST) had 4,100 ft and is 13,451; Buffalo (BUF) had 15 ft and is 8,829. This changes `min_runway_ft` filters, `get_largest_airports_by_continent`, average runway lengths and the order of some search results: `search('Paris')` now starts with CDG instead of ORY.
   - Added Zaozhuang Yiyun Airport (ZZH/ZSZF).
   - 13 Dutch rail and bus stations (`QYZ`, `QAR`, ...) no longer have the ICAO codes and elevations of unrelated airports.
